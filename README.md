@@ -4,6 +4,24 @@ Mini-FADEC is a modular learning and development platform for embedded control s
 
 The project is developed step by step, beginning with software engineering fundamentals and Python-based simulations before progressing toward embedded hardware, hardware-in-the-loop testing, and a stationary small gas turbine test bench.
 
+## Interactive 3D engine
+
+Explore a JetCat P1000-PRO cutaway driven by the existing PathSim backend.
+Select the rotor speed and exhaust temperature probes, change the simulated
+throttle, or inject a sensor fault.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m simulation.examples.engine_3d
+```
+
+Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) in a WebGL 2 browser.
+See the [viewer guide and modelling limits](docs/pathsim/engine_3d.md)
+or [download the static 3D cutaway](results/jetcat_p1000_cutaway.glb).
+The interior and probe positions are schematic.
+
+[![JetCat P1000-PRO simulation](results/engine_3d.png)](docs/pathsim/engine_3d.md)
+
 ## Project Objectives
 
 * Learn professional software development with Git and GitHub

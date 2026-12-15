@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f7fa" />
+    <title>Mini-FADEC · JetCat P1000-PRO</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="vendor/three.min.js"></script>
+    <script defer src="model.js"></script>
+    <script defer src="viewer.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="-20 -20 40 40" id="logo" aria-hidden="true">
+          <defs>
+            <path id="blade" d="M-1.6-5.3 Q-4.9-10-2.7-18.1 A18.3 18.3 0 0 1 4.7-17.7 Q-.9-11 1.4-5.3Z" />
+          </defs>
+          <circle r="3.9" />
+          <use href="#blade" />
+          <use href="#blade" transform="rotate(36)" />
+          <use href="#blade" transform="rotate(72)" />
+          <use href="#blade" transform="rotate(108)" />
+          <use href="#blade" transform="rotate(144)" />
+          <use href="#blade" transform="rotate(180)" />
+          <use href="#blade" transform="rotate(216)" />
+          <use href="#blade" transform="rotate(252)" />
+          <use href="#blade" transform="rotate(288)" />
+          <use href="#blade" transform="rotate(324)" />
+        </svg>
+        Mini-FADEC
+      </div>
+      <span class="subtitle">3D-Simulation</span>
+      <span class="grow"></span>
+      <span id="state" class="badge" role="status">Initialisierung</span>
+      <button id="export" title="Aktuelle Ansicht als 3D-Modell herunterladen" disabled>
+        <i data-icon="download"></i><span>GLB exportieren</span>
+      </button>
+      <button class="square" id="help" title="Hilfe und Modellgrenzen" aria-label="Hilfe und Modellgrenzen">
+        <i data-icon="help"></i>
+      </button>
+    </header>
+    <main>
+      <section id="stage" aria-label="Triebwerksmodell">
+        <div class="top">
+          <div>
+            <h1>JetCat P1000-PRO</h1>
+            <p id="subtitle">Einstrom-Strahltriebwerk <b>·</b> PathSim</p>
+          </div>
+          <div class="bar modes" aria-label="Darstellung">
+            <button data-mode="cut" aria-pressed="true"><i data-icon="cut"></i>Schnitt</button>
+            <button data-mode="outer" aria-pressed="false"><i data-icon="cube"></i>Außen</button>
+            <button data-mode="explode" aria-pressed="false"><i data-icon="layers"></i>Baugruppen</button>
+          </div>
+        </div>
+        <div id="scene">
+          <div id="shadow"></div>
+          <canvas
+            id="engine"
+            tabindex="0"
+            aria-label="3D-Modell, mit Pfeiltasten drehen, mit Plus und Minus zoomen, mit Pos1 zurücksetzen"
+          ></canvas>
+          <div id="markers">
+            <svg id="leaders" aria-hidden="true" width="100%" height="100%">
+              <path id="wire-rpm" class="rpm" />
+              <path id="wire-egt" class="egt" />
+              <g id="dot-rpm" class="rpm">
+                <circle r="14" />
+                <circle r="6" />
+              </g>
+              <g id="dot-egt" class="egt">
+                <circle r="14" />
+                <circle r="6" />
+              </g>
+            </svg>
+            <button id="label-rpm" class="rpm label" data-sensor="rpm">
+              <strong>N</strong><span>Drehzahl</span>
+            </button>
+            <button id="label-egt" class="egt label" data-sensor="egt">
+              <strong>EGT</strong><span>Abgastemperatur</span>
+            </button>
+          </div>
+          <div id="notice" role="alert" hidden></div>
+        </div>
+        <div class="tools">
+          <button id="labels" aria-pressed="true" class="bar"><i data-icon="sensor"></i>Sensoren</button>
+          <span class="hint"><i data-icon="mouse"></i>Ziehen zum Drehen <b>·</b> Scrollen zum Zoomen</span>
+          <div class="bar zoom">
+            <button aria-label="Verkleinern" title="Verkleinern" id="minus"><i data-icon="minus"></i></button>
+            <button aria-label="Vergrößern" title="Vergrößern" id="plus"><i data-icon="plus"></i></button>
+            <button aria-label="Ansicht zurücksetzen" title="Ansicht zurücksetzen" id="home">
+              <i data-icon="fit"></i>
+            </button>
+            <button aria-label="Vollbild" title="Vollbild" id="full"><i data-icon="full"></i></button>
+          </div>
+        </div>
+      </section>
+      <aside aria-label="Telemetrie">
+        <div class="row heading">
+          <h2><i data-icon="activity"></i>Telemetrie</h2>
+          <span id="live" class="badge">Lädt</span>
+        </div>
+        <div id="channels"></div>
+        <div class="outputs">
+          <h3>Berechnete Werte</h3>
+          <div class="metric">
+            <i data-icon="wind"></i>Schub<span><strong id="thrust">–</strong> N</span>
+          </div>
+          <div class="metric">
+            <i data-icon="fuel"></i>Kraftstofffluss<span><strong id="flow">–</strong> ml/min</span>
+          </div>
+        </div>
+        <button id="faults">
+          <i data-icon="pulse"></i><span>Sensorfehler simulieren</span><i data-icon="right"></i>
+        </button>
+      </aside>
+      <section id="controls" aria-label="Simulationssteuerung">
+        <div class="transport">
+          <button class="primary" id="pause" aria-label="Pause" title="Pause">
+            <i data-icon="pause"></i>
+          </button>
+          <button
+            class="square"
+            id="restart"
+            title="Neue Simulation ab Stillstand"
+            aria-label="Neue Simulation ab Stillstand"
+          >
+            <i data-icon="restart"></i>
+          </button>
+          <time id="clock">00:00,0</time>
+          <label class="speed"
+            ><select id="speed" aria-label="Simulationsgeschwindigkeit">
+              <option value=".25">0,25×</option>
+              <option value=".5">0,5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option></select
+            ><i data-icon="down"></i
+          ></label>
+        </div>
+        <div class="throttle">
+          <div class="row">
+            <label for="throttle">Schubhebel</label><output id="percent" for="throttle">65 %</output>
+          </div>
+          <input type="range" min="0" max="100" step="1" value="65" id="throttle" />
+          <div class="scale"><span>Leerlauf</span><span>Volllast</span></div>
+        </div>
+        <button id="power"><i data-icon="power"></i><span>Abstellen</span></button>
+      </section>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="row">
+        <h2 id="dialog-title"></h2>
+        <button id="close" class="square" aria-label="Schließen"><i data-icon="close"></i></button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+    <template id="channel-template">
+      <button class="channel">
+        <span class="row"
+          ><span class="name"></span><span class="health"></span><i data-icon="right"></i
+        ></span>
+        <span class="number"><strong>–</strong> <span class="unit"></span></span>
+        <span class="compare">Modellwert <span></span></span>
+        <svg class="plot" viewBox="0 0 300 65" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stop-color="currentColor" stop-opacity=".21" />
+              <stop offset="1" stop-color="currentColor" stop-opacity=".015" />
+            </linearGradient>
+          </defs>
+          <path class="grid" d="M0 10H300 M0 34H300 M0 59H300" />
+          <path class="area" />
+          <path class="line" />
+          <circle r="3" />
+        </svg>
+        <span class="axis"><span></span><span>Jetzt</span></span>
+      </button>
+    </template>
+  </body>
+</html>
