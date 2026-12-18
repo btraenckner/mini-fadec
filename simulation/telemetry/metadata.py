@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeAlias
 
+from simulation.telemetry.signals import SIGNAL_UNITS
 from simulation.telemetry.events import EVENT_SCHEMA_VERSION
 from simulation.telemetry.snapshot import TELEMETRY_SCHEMA_VERSION
 
 
-METADATA_SCHEMA_VERSION = "1.3"
+METADATA_SCHEMA_VERSION = "1.4"
 
 ConfigurationValue: TypeAlias = str | int | float | bool | None
 
@@ -90,6 +91,7 @@ def build_run_metadata(
         "metadata_schema_version": METADATA_SCHEMA_VERSION,
         "telemetry_schema_version": TELEMETRY_SCHEMA_VERSION,
         "event_schema_version": EVENT_SCHEMA_VERSION,
+        "signal_units": dict(SIGNAL_UNITS),
         "run_identifier": run_identifier,
         "run_name": run_name,
         "recording_start_wall_clock": recording_start_wall_clock,

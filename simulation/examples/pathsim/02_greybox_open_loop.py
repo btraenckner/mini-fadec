@@ -8,6 +8,8 @@ from simulation.core.types import AmbientConditions
 from simulation.examples.pathsim._commands import actuator_schedule
 from simulation.plants.factory import create_engine_plant
 from simulation.plants.types import PlantModelKind
+from simulation.ui.design import plot_style
+
 
 def main() -> None:
     """Simulate twenty seconds and plot states, outputs, and torque terms."""
@@ -76,9 +78,9 @@ def main() -> None:
     for axis in axes:
         axis.grid(True)
     figure.suptitle(
-        "PathSim nonlinear grey-box open loop\n"
-        "unvalidated development assumptions"
+        "PathSim nonlinear grey-box open loop\nunvalidated development assumptions"
     )
+    plot_style(figure)
     figure.tight_layout()
 
     result_path = Path("results/pathsim/02_greybox_open_loop.png")

@@ -3,3 +3,8 @@ matplotlib
 pathsim==0.24.0
 pytest
 ruff
+
+PySide6-Essentials==6.8.3
+pyqtgraph==0.13.7
+QtAwesome==1.4.0
+pytest-qt==4.5.0

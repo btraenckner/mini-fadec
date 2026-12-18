@@ -40,7 +40,7 @@ There is no silent first-order fallback.
 
 ## Scheduler ownership and synchronization
 
-The Sprint 13 deterministic scheduler calls the plant task once per release
+The central deterministic scheduler calls the plant task once per release
 with the held post-protection actuator command and exact task period. The plant
 advances only that interval. Both the adapter and coordinator compare expected
 time against PathSim time with a strict floating-point tolerance; divergence
@@ -82,12 +82,21 @@ plant.
 
 The dashboard selector invokes the same service/factory as other clients. It
 cannot manipulate PathSim blocks or arbitrary state. Parameters are read-only
-in Sprint 14. Scenario priority is:
+in the dashboard. Selection follows this order.
 
 1. typed scenario `plant_config_override`,
 2. runner/application/CLI selection,
 3. the project default first-order plant.
 
-Existing regression scenarios have no override and remain first-order. The
-PathSim smoke, provisional lifecycle, and fuel-step scenarios form a separate
-development group with broad model-specific requirements.
+Regression procedures default to first-order. The campaign validator checks
+any locked selection before binding the requested backend to the scenario.
+The `system-pathsim` campaign exercises the shared regression library with
+the same control calibration and procedure deadlines. The smoke, provisional
+lifecycle and fuel-step scenarios form the separate `pathsim` development
+group. Passing those procedures gives no integrated regression credit.
+
+The adapter retains the first solver time for each guard and saturation
+until reset. Both plant implementations expose diagnostics through the
+common snapshot and result interfaces. At finalization the runner also reads
+the final plant diagnostics to cover releases after the last snapshot.
+See [model validity and evidence](model_equations.md#guard-evidence).

@@ -1,5 +1,6 @@
 """Simplified dynamic engine model for the Mini-FADEC simulation."""
 
+import math
 from dataclasses import asdict, dataclass
 
 from simulation.core.types import (
@@ -11,6 +12,7 @@ from simulation.core.types import (
 from simulation.plants.types import (
     PlantDiagnostics,
     PlantModelKind,
+    PlantSimulationError,
 )
 
 
@@ -59,6 +61,8 @@ class FirstOrderEngineModel:
         self.parameters = parameters or EngineModelParameters()
         self._initially_running = initially_running
         self._combustion_lit = initially_running
+        self._guards: dict[str, float] = {}
+        self._saturations: dict[str, float] = {}
         self._model_time_s = 0.0
         self._step_count = 0
         self._latest_outputs = EngineOutputs(
@@ -112,6 +116,8 @@ class FirstOrderEngineModel:
         _ = ambient
         self._combustion_lit = self._initially_running
         self._state = self._initial_state()
+        self._guards: dict[str, float] = {}
+        self._saturations: dict[str, float] = {}
         self._model_time_s = 0.0
         self._step_count = 0
         self._latest_outputs = EngineOutputs(
@@ -127,9 +133,13 @@ class FirstOrderEngineModel:
     ) -> EngineOutputs:
         """Advance the engine model by one simulation step."""
 
-        if time_step_s <= 0.0:
+        if not math.isfinite(time_step_s) or time_step_s <= 0.0:
             raise ValueError("time_step_s must be greater than zero")
 
+        if not math.isfinite(actuator_command.fuel_command):
+            raise PlantSimulationError("non-finite actuator command")
+        if not 0 <= actuator_command.fuel_command <= 1:
+            self._saturations.setdefault("command_clamp", self._model_time_s)
         fuel_command = self._clamp(
             actuator_command.fuel_command,
             minimum=0.0,
@@ -164,6 +174,8 @@ class FirstOrderEngineModel:
         ) / speed_time_constant_s
 
         self._state.rotor_speed_rpm += speed_derivative_rpm_s * time_step_s
+        if self._state.rotor_speed_rpm < 0:
+            self._guards.setdefault("speed_floor", self._model_time_s + time_step_s)
         self._state.rotor_speed_rpm = max(self._state.rotor_speed_rpm, 0.0)
 
         if self._combustion_lit and actuator_command.fuel_enabled:
@@ -201,6 +213,11 @@ class FirstOrderEngineModel:
             fuel_command=fuel_command,
             fuel_enabled=actuator_command.fuel_enabled,
         )
+        if not all(math.isfinite(value) for value in (
+            self._state.rotor_speed_rpm, self._state.exhaust_temperature_c,
+            outputs.estimated_thrust_n, outputs.estimated_fuel_flow_ml_min,
+        )):
+            raise PlantSimulationError("non-finite first-order state or output")
         self._model_time_s += time_step_s
         self._step_count += 1
         self._latest_outputs = outputs
@@ -221,6 +238,8 @@ class FirstOrderEngineModel:
             ),
             latest_thrust_n=self._latest_outputs.estimated_thrust_n,
             pathsim=None,
+            numerical_guards=tuple(self._guards.items()),
+            saturations=tuple(self._saturations.items()),
         )
 
     def get_metadata(self) -> dict[str, object]:

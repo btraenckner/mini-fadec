@@ -200,7 +200,7 @@ def test_run_artifacts_match_in_memory_verification_results(
             test_case_catalog.requirement_ids_for_scenario(result.scenario_id)
         )
 
-        assert requirements["report_schema_version"] == "1.2"
+        assert requirements["report_schema_version"] == "1.3"
         assert requirements["overall_result"] == result.overall_status.value
         assert requirements["scheduler"]["preset"] == result.scheduler_preset
         assert requirements["scheduler"]["tasks"]

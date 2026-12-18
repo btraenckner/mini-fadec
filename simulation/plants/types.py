@@ -57,6 +57,9 @@ class PlantDiagnostics:
     latest_exhaust_temperature_c: float
     latest_thrust_n: float
     pathsim: PathSimPlantDiagnostics | None = None
+    # First activation time for each code since reset, including between snapshots.
+    numerical_guards: tuple[tuple[str, float], ...] = ()
+    saturations: tuple[tuple[str, float], ...] = ()
 
 
 class PlantSimulationError(RuntimeError):

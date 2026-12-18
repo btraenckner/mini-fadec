@@ -49,7 +49,7 @@ class FailingAction:
 @dataclass(frozen=True)
 class ConstantEvaluator:
     status: RequirementStatus
-    measured_value: float | None = None
+    measured_value: float | None = 1.0
 
     def evaluate(self, context: object) -> EvaluationOutcome:
         return EvaluationOutcome(
@@ -269,7 +269,7 @@ def test_evaluator_error_is_never_silently_converted_to_pass(tmp_path: Path) -> 
         )
     )
 
-    assert result.overall_status is ScenarioOverallStatus.FAIL
+    assert result.overall_status is ScenarioOverallStatus.ERROR
     assert result.requirement_results[0].status is RequirementStatus.ERROR
     assert result.requirement_results[0].diagnostic_code == "EVALUATOR_ERROR"
 
@@ -317,7 +317,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
     requirements = json.loads(requirements_text)
     metadata = json.loads(result.metadata_path.read_text(encoding="utf-8"))  # type: ignore[union-attr]
 
-    assert requirements["report_schema_version"] == "1.2"
+    assert requirements["report_schema_version"] == "1.3"
     assert requirements["requirements_baseline"] == {
         "baseline_id": "MINI-FADEC-CONTROL-REQ",
         "version": "0.1.0",
@@ -335,7 +335,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
     assert requirements["action_results"]
     assert requirements["requirement_results"][0]["evidence"]["measured_value"] is None
     assert "NaN" not in requirements_text
-    assert "Scenario result:** PASS" in report_text
+    assert "Scenario result:** INCOMPLETE" in report_text
     assert (
         "Requirements baseline: MINI-FADEC-CONTROL-REQ v0.1.0 (DRAFT)"
         in report_text
@@ -348,7 +348,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
     assert "Baseline requirements: none linked" in report_text
     assert "REQ-TEST-001" in report_text
     assert metadata["scenario_id"] == "SCN-TEST-001"
-    assert metadata["overall_verification_result"] == "PASS"
+    assert metadata["overall_verification_result"] == "INCOMPLETE"
     assert metadata["requirements_baseline_id"] == "MINI-FADEC-CONTROL-REQ"
     assert metadata["requirements_baseline_version"] == "0.1.0"
     assert metadata["requirements_baseline_status"] == "DRAFT"
@@ -400,3 +400,134 @@ def test_repeated_runs_are_isolated_and_normalized_results_are_deterministic(
     assert normalize_deterministic_result(first) == normalize_deterministic_result(
         second
     )
+
+
+@pytest.mark.parametrize("criticality", list(RequirementCriticality))
+@pytest.mark.parametrize("status", [
+    RequirementStatus.FAIL, RequirementStatus.NOT_EVALUATED, RequirementStatus.ERROR,
+])
+def test_mandatory_evidence_policy(tmp_path, criticality, status):
+    requirement = _requirement(ConstantEvaluator(status), criticality=criticality)
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path, requirements=(requirement,)))
+    assert result.execution_status == "COMPLETED"
+    if status is RequirementStatus.ERROR:
+        assert result.overall_status is ScenarioOverallStatus.ERROR
+    elif criticality is RequirementCriticality.INFO:
+        assert result.overall_status is ScenarioOverallStatus.PASS
+    elif status is RequirementStatus.FAIL:
+        assert result.overall_status is ScenarioOverallStatus.FAIL
+    else:
+        assert result.overall_status is ScenarioOverallStatus.INCOMPLETE
+
+
+def test_invalid_applicability_and_empty_pass_are_blocked(tmp_path):
+    for status, expected in (
+        (RequirementStatus.NOT_APPLICABLE, ScenarioOverallStatus.ERROR),
+        (RequirementStatus.PASS, ScenarioOverallStatus.INCOMPLETE),
+    ):
+        requirement = _requirement(ConstantEvaluator(status, measured_value=None))
+        result = ScenarioRunner().run_scenario(_short_scenario(tmp_path, requirements=(requirement,)))
+        assert result.overall_status is expected
+    with pytest.raises(ValueError, match="rationale"):
+        replace(requirement, excluded_profiles=("mini-fadec-reference",))
+
+
+def test_controlled_exclusion_recorded_and_applicable_checks_still_required(tmp_path):
+    exclusion = replace(
+        _requirement(ErrorEvaluator()), excluded_profiles=("mini-fadec-reference",),
+        applicability="Only applies to the public-data fuel interface",
+    )
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path, requirements=(exclusion,)))
+    assert result.overall_status is ScenarioOverallStatus.NOT_APPLICABLE
+    assert result.requirement_results[0].message == exclusion.applicability
+    strict_info = replace(
+        _requirement(ConstantEvaluator(RequirementStatus.NOT_EVALUATED),
+                     criticality=RequirementCriticality.INFO),
+        requirement_id="REQ-2", info_failure_is_warning_only=False,
+    )
+    second = ScenarioRunner().run_scenario(
+        _short_scenario(tmp_path, requirements=(exclusion, strict_info))
+    )
+    assert second.overall_status is ScenarioOverallStatus.INCOMPLETE
+
+
+def test_no_criteria_and_cancelled_checks_never_pass(tmp_path):
+    scenario = _short_scenario(tmp_path)
+    assert ScenarioRunner().run_scenario(
+        replace(scenario, requirements=())
+    ).overall_status is ScenarioOverallStatus.INCOMPLETE
+    runner = ScenarioRunner()
+    runner.prepare_scenario(scenario)
+    assert runner.cancel_scenario().requirement_results[0].status is RequirementStatus.CANCELLED
+
+
+def test_report_write_error_has_no_published_pass(tmp_path, monkeypatch):
+    def fail(**_kwargs):
+        raise OSError("report unavailable")
+
+    monkeypatch.setattr("simulation.verification.report._write_markdown_report", fail)
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path))
+    assert result.overall_status is ScenarioOverallStatus.ERROR
+    assert not result.requirements_path.exists()
+
+
+def test_late_json_failure_cannot_leave_a_passing_report(tmp_path, monkeypatch):
+    from simulation.verification import report
+
+    write_json = report.write_json_exclusive
+
+    def fail_late(path, payload):
+        write_json(path, payload)
+        if path.name == "requirements.json":
+            raise OSError("flush failed")
+
+    monkeypatch.setattr(report, "write_json_exclusive", fail_late)
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path))
+    assert result.overall_status is ScenarioOverallStatus.ERROR
+    assert not result.requirements_path.exists()
+    assert not result.report_path.exists()
+    assert "overall_verification_result" not in json.loads(result.metadata_path.read_text())
+    assert result.telemetry_path.exists()
+
+
+def test_report_publication_rolls_back_without_overwriting_existing_evidence(tmp_path):
+    source = ScenarioRunner().run_scenario(_short_scenario(tmp_path))
+    destination = tmp_path / "existing"
+    destination.mkdir()
+    original_metadata = '{"completion_status": "complete"}'
+    (destination / "metadata.json").write_text(original_metadata)
+    (destination / "report.md").write_text("prior evidence")
+    with pytest.raises(FileExistsError):
+        write_verification_artifacts(_short_scenario(tmp_path), source, destination)
+    assert (destination / "report.md").read_text() == "prior evidence"
+    assert (destination / "metadata.json").read_text() == original_metadata
+    assert not (destination / "scenario.json").exists()
+    assert not (destination / "requirements.json").exists()
+
+
+def test_guard_between_snapshots_invalidates_an_otherwise_passing_check(tmp_path, monkeypatch):
+    from simulation.application.simulation_service import SimulationService
+
+    original = SimulationService.get_plant_diagnostics
+    monkeypatch.setattr(SimulationService, "get_plant_diagnostics",
+                        lambda self: replace(original(self), numerical_guards=(("speed_floor", 0.002),)))
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path))
+    assert result.overall_status is ScenarioOverallStatus.INCOMPLETE
+    assert result.requirement_results[0].status is RequirementStatus.NOT_EVALUATED
+    assert "speed_floor" in result.requirements_path.read_text()
+
+
+def test_missing_recorded_telemetry_prevents_pass(tmp_path, monkeypatch):
+    from simulation.application.simulation_service import SimulationService
+
+    stop = SimulationService.stop_recording
+
+    def truncate(self, **kwargs):
+        result = stop(self, **kwargs)
+        if result:
+            (result.run_directory / "telemetry.csv").write_text("")
+        return result
+
+    monkeypatch.setattr(SimulationService, "stop_recording", truncate)
+    result = ScenarioRunner().run_scenario(_short_scenario(tmp_path))
+    assert result.overall_status is ScenarioOverallStatus.INCOMPLETE

@@ -2,3 +2,8 @@
 __pycache__/
 *.py[cod]
 artifacts/runs/
+
+artifacts/campaigns/
+artifacts/junit*.xml
+
+artifacts/ui/

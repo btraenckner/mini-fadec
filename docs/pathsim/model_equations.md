@@ -80,10 +80,9 @@ dT_g/dt = (T_eq - T_g) / tau_T
 ```
 
 The temperature equation is a thermal lag around a deliberately simple
-equilibrium relation. The configured temperature-rise bound keeps nominal
-high-speed operation compatible with the shared EGT protection thresholds
-without changing those thresholds. It is not a Brayton-cycle station model.
-The lower guard prevents integration below `T_min`.
+equilibrium relation. The configured temperature-rise cap is an unvalidated
+development assumption. It can hide a thermal excursion. The lower guard
+prevents integration below `T_min`.
 
 ## Algebraic outputs
 
@@ -150,6 +149,22 @@ Fuel + speed + ambient
            ↓
              EGT
 ```
+
+## Guard evidence
+
+`numerical_guards` records out-of-domain RK stages, suppressed outward
+derivatives, equilibrium flooring and post-substep state clipping. An
+activation invalidates otherwise passing checks for the run, including a
+brief excursion between snapshot releases. The first occurrence of each
+code is retained in simulation seconds until reset.
+
+`saturations` records input clamping, pressure correction saturation and
+`temperature_rise_cap` separately. A command outside the normalized interface
+invalidates positive evidence. An active thermal cap prevents a passing peak
+EGT assessment. The algebraic pressure correction affects thrust alone.
+Neither the cap nor this correction validates environmental response.
+Review the [evidence policy](../verification/campaigns.md#verdict-policy)
+alongside any measured violation.
 
 ## Limitations
 

@@ -523,3 +523,48 @@ def test_ambient_evaluator_rejects_uncontrolled_snapshot_inputs() -> None:
 
     assert evaluator.evaluate(passing).status is RequirementStatus.PASS
     assert evaluator.evaluate(failing).status is RequirementStatus.FAIL
+
+
+def test_requested_command_violation_is_visible_even_when_applied_is_clamped():
+    sample = _snapshot(0, requested_fuel_command=1.1, allowed_fuel_command=1.0)
+    evaluator = ActuatorInvariantRequirementEvaluator(ActuatorInvariant.FUEL_BOUNDED)
+    assert evaluator.evaluate(_context((sample,))).status is RequirementStatus.FAIL
+
+
+def test_absent_required_state_is_missing_evidence():
+    evaluator = ActuatorInvariantRequirementEvaluator(ActuatorInvariant.FUEL_ZERO_IN_FAULT)
+    assert evaluator.evaluate(_context((_snapshot(0),))).status is RequirementStatus.NOT_EVALUATED
+
+
+def test_overshoot_strict_boundary_and_incomplete_window():
+    evaluator = OvershootRequirementEvaluator(
+        "step", NumericSignal.VALIDATED_ROTOR_SPEED_RPM, 3.0,
+        target=100.0, target_signal=None, evaluation_duration_s=1, strict=True,
+    )
+    sample = _snapshot(0, validated_rotor_speed_rpm=100.0)
+    context = _context((sample,), actions={"step": _action("step", 0)})
+    assert evaluator.evaluate(context).status is RequirementStatus.NOT_EVALUATED
+    boundary = replace(sample, simulation_time_s=1, validated_rotor_speed_rpm=103.0)
+    assert evaluator.evaluate(replace(context, snapshots=(sample, boundary))).status is RequirementStatus.FAIL
+
+
+def test_wrong_linear_schedule_endpoints_do_not_define_their_own_oracle():
+    evaluator = ThrottleScheduleRequirementEvaluator((("idle", 0), ("full", 1)))
+    samples = tuple(_snapshot(
+        i+0.1, speed_control_enabled=True, speed_setpoint_rpm=30000+60000*i,
+        throttle_demand=i,
+    ) for i in (0, 1))
+    context = _context(samples, actions={"idle": _action("idle", 0), "full": _action("full", 1)})
+    assert evaluator.evaluate(context).status is RequirementStatus.FAIL
+
+
+def test_capped_peak_blocks_pass_but_keeps_an_observed_violation():
+    from simulation.verification.evaluators import TrueEgtWithinConfiguredLimitRequirementEvaluator
+
+    evaluator = TrueEgtWithinConfiguredLimitRequirementEvaluator()
+    sample = _snapshot(0.5, exhaust_temperature_c=610.0)
+    context = replace(_context((sample,)), saturations=(("temperature_rise_cap", 0.1),))
+    assert evaluator.evaluate(context).status is RequirementStatus.NOT_EVALUATED
+    # An erroneous controller threshold cannot increase the envelope limit.
+    violation = replace(sample, exhaust_temperature_c=681.0, egt_maximum_temperature_c=720.0)
+    assert evaluator.evaluate(replace(context, snapshots=(violation,))).status is RequirementStatus.FAIL

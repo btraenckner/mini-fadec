@@ -3,6 +3,8 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from simulation.plants.factory import plant_selection_for
 from simulation.scenarios.definitions import Scenario
 from simulation.scenarios.library import (
@@ -39,6 +41,7 @@ def test_pathsim_scenarios_are_separate_from_first_order_regression_group() -> N
     )
 
 
+@pytest.mark.experimental
 def test_pathsim_smoke_scenario_records_effective_selection_and_passes(
     tmp_path: Path,
 ) -> None:
@@ -58,6 +61,7 @@ def test_pathsim_smoke_scenario_records_effective_selection_and_passes(
     )
 
 
+@pytest.mark.experimental
 def test_repeated_pathsim_scenario_results_are_deterministic(
     tmp_path: Path,
 ) -> None:

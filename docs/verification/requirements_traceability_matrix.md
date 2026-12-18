@@ -14,6 +14,19 @@ passed for every engine profile. Test implementation status comes from
 complete formal evidence. In particular, the ambient scenarios verify SIL
 input propagation and bounded behavior but not physical ambient sensitivity.
 
+## Achieved coverage
+
+This index describes the plan. For the actual verification result, use the
+[package matrix](campaigns.md#evidence-package) and `summary.json`. The join
+in `simulation/verification/trace.py` resolves only evaluators present in each
+linked scenario and checks both directions of the catalogue trace.
+The 26 structural links include one partially automated case, so at most 25
+requirements currently have fully implemented procedures. Execution counts
+alone cannot distinguish failure, incomplete evidence or an excluded case.
+Compare identical objectives across configurations using separate packages.
+
+## Planned coverage
+
 | Baseline requirement | Formal test | Test implementation | Existing scenario | Executable evidence | Coverage |
 |---|---|---|---|---|---|
 | `FADEC-OPS-001` | `TC-OPS-001` | EXECUTABLE_SCENARIO | `SCN-NORMAL-001` | `REQ-NORMAL-STATE-SEQUENCE`<br>`REQ-NORMAL-NO-FAULT` | IMPLEMENTED |

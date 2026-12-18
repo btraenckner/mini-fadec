@@ -15,6 +15,7 @@ from simulation.sensors.sensor_model import (
     ConfigurableSensorModel,
     SensorModelConfiguration,
 )
+from simulation.ui.design import plot_style
 from simulation.validation.sensor_validation import (
     SensorSignalValidator,
     SensorValidationContext,
@@ -108,18 +109,12 @@ def main() -> None:
         previous_fuel_command = actuator_command.fuel_command
 
         throttle_commands.append(throttle_command)
-        speed_setpoints_rpm.append(
-            scheduler.get_speed_setpoint_rpm(throttle_command)
-        )
+        speed_setpoints_rpm.append(scheduler.get_speed_setpoint_rpm(throttle_command))
         rotor_speeds_rpm.append(engine_model.state.rotor_speed_rpm)
         measured_rotor_speeds_rpm.append(sensor_data.rotor_speed_rpm)
         fuel_commands.append(actuator_command.fuel_command)
-        exhaust_temperatures_c.append(
-            engine_model.state.exhaust_temperature_c
-        )
-        measured_exhaust_temperatures_c.append(
-            sensor_data.exhaust_temperature_c
-        )
+        exhaust_temperatures_c.append(engine_model.state.exhaust_temperature_c)
+        measured_exhaust_temperatures_c.append(sensor_data.exhaust_temperature_c)
         estimated_thrusts_n.append(outputs.estimated_thrust_n)
 
     figure, axes = plt.subplots(5, 1, sharex=True)
@@ -155,6 +150,7 @@ def main() -> None:
     axes[4].grid()
 
     figure.suptitle("Mini-FADEC closed-loop speed control")
+    plot_style(figure)
     figure.tight_layout()
 
     figure.savefig(

@@ -29,10 +29,13 @@ profiles with both supported plant backends. Compatibility is checked before
 execution. B350STG results remain family-proxy evidence and cannot support a
 physical-engine compliance claim.
 
-`EXECUTABLE_SCENARIO` identifies an existing scenario trace, not a PASS.
-`PARTIAL_AUTOMATION` identifies useful unit automation without a complete
-formal scenario evidence package. `PLANNED` identifies an open implementation
-gap.
+`EXECUTABLE_SCENARIO` identifies an available procedure. `PARTIAL_AUTOMATION`
+records remaining evidence gaps even when some procedures can run.
+`PLANNED` identifies an open implementation gap. Use
+`python -m simulation.campaigns tests` to list the controlled catalogue and
+`python -m simulation.campaigns test TC-OPS-001` to execute a test. Review
+the [resolved scope and verdict](campaigns.md) because scenarios can serve
+multiple tests and one test can require several scenarios.
 
 ## Operating-state and start test cases
 
@@ -278,12 +281,15 @@ gap.
 
 - `PASS`: The procedure completes and every linked criterion passes with all
   required evidence.
-- `FAIL`: At least one completed criterion evaluation is outside its limit.
+- `FAIL` records a criterion violation, a required action failure or timeout.
 - `ERROR`: Execution, infrastructure, serialization, or evaluation failed.
 - `NOT_EVALUATED`: Required data, action, terminal state, or run completion is
   missing.
-- `NOT_APPLICABLE`: A controlled profile/backend exclusion and rationale exist;
-  unsupported configurations must never be counted as passing.
+- `NOT_APPLICABLE` requires a controlled profile or backend exclusion with
+  a recorded rationale.
+- `CANCELLED` identifies an explicit cancellation request.
+- `NOT_RUN` indicates missing execution on a planned trace. `INCOMPLETE`
+  identifies insufficient applicable evidence in an aggregate result.
 
 ## Catalog summary
 

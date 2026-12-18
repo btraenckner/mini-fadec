@@ -614,7 +614,7 @@ class SimulationService:
             run_name=run_name,
         )
         self.coordinator.event_log.emit(
-            self.get_latest_snapshot().simulation_time_s,
+            self.current_simulation_time_s,
             EventCategory.RECORDING,
             EventType.RECORDING_STARTED,
             EventSeverity.INFO,
@@ -638,7 +638,7 @@ class SimulationService:
         if not self.recorder.is_recording:
             return None
         self.coordinator.event_log.emit(
-            self.get_latest_snapshot().simulation_time_s,
+            self.current_simulation_time_s,
             EventCategory.RECORDING,
             EventType.RECORDING_STOPPED,
             EventSeverity.INFO,
@@ -654,7 +654,7 @@ class SimulationService:
         if not marker_text:
             raise ValueError("marker text cannot be empty")
         return self.coordinator.event_log.emit(
-            self.get_latest_snapshot().simulation_time_s,
+            self.current_simulation_time_s,
             EventCategory.OPERATOR_COMMAND,
             EventType.USER_MARKER,
             EventSeverity.INFO,
@@ -733,7 +733,7 @@ class SimulationService:
         new_value: str | int | float | bool | None = None,
     ) -> SimulationEvent:
         return self.coordinator.event_log.emit(
-            self.get_latest_snapshot().simulation_time_s,
+            self.current_simulation_time_s,
             EventCategory.OPERATOR_COMMAND,
             event_type,
             severity,

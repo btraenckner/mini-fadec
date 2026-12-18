@@ -70,7 +70,21 @@ Implementation status is independent of a verification result:
   complete formal evidence claim is still blocked by an explicit gap.
 - `PLANNED` means no executable evidence is claimed yet.
 
-## Planned campaign groups
+## Executing a verification campaign
+
+1. Review the [capability matrix](model_suitability.md) and choose a matched
+   profile, calibration and plant. The portable regression uses first-order.
+   The nonlinear candidate receives the same integrated procedures.
+2. Validate and execute a [campaign definition](campaigns.md). Use `standard`
+   for the complete reference regression, `system-pathsim` for integrated
+   sensitivity and `ambient` to exercise the partial environmental objective.
+3. Inspect the package, review every failed or incomplete row and retain the
+   resolved configuration. Reproduce anomalies with the archived sources.
+4. Compare [recorded signals](workbench.md) against the saved acceptance
+   windows and check stimulus, model validity and timing before attributing
+   a failure to the integrated software.
+
+## Verification objectives by domain
 
 | Group | Primary test cases | Purpose |
 |---|---|---|
@@ -88,8 +102,10 @@ Implementation status is independent of a verification result:
 
 ## Result rules
 
-- Any `FAIL` or `ERROR` on a `CRITICAL` requirement fails the campaign.
-- `NOT_EVALUATED` on a `CRITICAL` requirement prevents a compliance claim.
+- Every applicable mandatory objective in scope requires passing evidence.
+  `FAIL`, `ERROR`, `CANCELLED` and `NOT_EVALUATED` block a complete pass.
+  The [verdict policy](campaigns.md#verdict-policy) controls precedence,
+  warning-only checks and incomplete execution.
 - `NOT_APPLICABLE` is valid only when the requirement's applicability data and
   report rationale explicitly exclude that configuration.
 - A `MAJOR` failure fails the relevant operating or performance objective and
@@ -106,16 +122,12 @@ validated plant and profile-specific approved bounds are available.
 
 ## Evidence package
 
-The final campaign package should contain:
-
-- baseline snapshot and human-readable requirements document;
-- approved test-case specifications;
-- requirement-to-test traceability matrix;
-- scenario definitions;
-- complete telemetry, event logs, and metadata;
-- per-scenario requirement results and plots;
-- aggregate requirement status, measured limits, margins, and open gaps;
-- signed review record for assumptions, failures, deviations, and approval.
+A completed [evidence package](campaigns.md#evidence-package) records the
+draft baseline, catalogue, scenario definitions, execution configuration,
+sample and event streams, requirement results and achieved matrix. A missing
+recording blocks verification. Plots can be exported separately. Independent
+review of assumptions, failures, deviations and approval remains future work.
+The checksum inventory does not constitute a signed review record.
 
 ## Baseline review gate
 

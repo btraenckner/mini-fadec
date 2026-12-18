@@ -201,17 +201,18 @@ class EngineSimulationCoordinator:
         self._previous_operating_state_for_snapshot = self.state_machine.state
         self._state_entered_time_s = 0.0
 
-        initial_sensor_data = SensorData(
-            rotor_speed_rpm=self.engine_model.state.rotor_speed_rpm,
-            exhaust_temperature_c=self.engine_model.state.exhaust_temperature_c,
+        # No sample exists until the scheduler releases sensors and validation.
+        self._held_raw_sensor_data = RawSensorData(None, None)
+        unavailable = ChannelValidationResult(
+            value=None, health=ChannelHealth.INVALID,
+            diagnostic_reason=ChannelDiagnosticReason.MEASUREMENT_UNAVAILABLE,
+            value_is_held=False,
         )
-        self._held_nominal_sensor_data = initial_sensor_data
-        self._held_raw_sensor_data = RawSensorData(
-            rotor_speed_rpm=initial_sensor_data.rotor_speed_rpm,
-            exhaust_temperature_c=initial_sensor_data.exhaust_temperature_c,
-        )
-        self._held_validation_result = self._initial_validation_result(
-            initial_sensor_data
+        self._held_validation_result = SensorValidationResult(
+            sensor_data=ValidatedSensorData(None, None),
+            rotor_speed=unavailable,
+            exhaust_temperature=unavailable,
+            aggregate_health=ChannelHealth.INVALID,
         )
         self._held_sensor_fault_response = (
             self.sensor_fault_response_policy.evaluate(
@@ -566,7 +567,6 @@ class EngineSimulationCoordinator:
             time_step_s=context.execution_period_s,
         )
         self._last_nominal_sensor_data = nominal_sensor_data
-        self._held_nominal_sensor_data = nominal_sensor_data
         self._held_raw_sensor_data = self.sensor_fault_injector.apply(
             sensor_data=nominal_sensor_data,
             time_step_s=context.execution_period_s,
@@ -943,6 +943,8 @@ class EngineSimulationCoordinator:
             plant_time_s=plant_diagnostics.model_time_s,
             plant_step_count=plant_diagnostics.step_count,
             plant_diagnostics=plant_diagnostics.pathsim,
+            numerical_guards=plant_diagnostics.numerical_guards,
+            saturations=plant_diagnostics.saturations,
         )
         self._previous_throttle_demand = throttle_demand
         self._previous_operating_state_for_snapshot = operating_command.state
@@ -1002,32 +1004,6 @@ class EngineSimulationCoordinator:
     def _task_period_s(self, task_name: str) -> float:
         definition = self.scheduler_config.task(task_name)
         return definition.period_ticks * self.scheduler_config.base_tick_s
-
-    @staticmethod
-    def _initial_validation_result(
-        sensor_data: SensorData,
-    ) -> SensorValidationResult:
-        rotor_result = ChannelValidationResult(
-            value=sensor_data.rotor_speed_rpm,
-            health=ChannelHealth.VALID,
-            diagnostic_reason=ChannelDiagnosticReason.NONE,
-            value_is_held=False,
-        )
-        egt_result = ChannelValidationResult(
-            value=sensor_data.exhaust_temperature_c,
-            health=ChannelHealth.VALID,
-            diagnostic_reason=ChannelDiagnosticReason.NONE,
-            value_is_held=False,
-        )
-        return SensorValidationResult(
-            sensor_data=ValidatedSensorData(
-                rotor_speed_rpm=sensor_data.rotor_speed_rpm,
-                exhaust_temperature_c=sensor_data.exhaust_temperature_c,
-            ),
-            rotor_speed=rotor_result,
-            exhaust_temperature=egt_result,
-            aggregate_health=ChannelHealth.VALID,
-        )
 
     def _requested_actuator_command(
         self,
@@ -1189,32 +1165,26 @@ class EngineSimulationCoordinator:
             exhaust_temperature_c=self.engine_model.state.exhaust_temperature_c,
             estimated_thrust_n=0.0,
             estimated_fuel_flow_ml_min=0.0,
-            measured_rotor_speed_rpm=self.engine_model.state.rotor_speed_rpm,
-            validated_rotor_speed_rpm=self.engine_model.state.rotor_speed_rpm,
-            rotor_speed_measurement_error_rpm=0.0,
-            rotor_speed_health=ChannelHealth.VALID,
-            rotor_speed_diagnostic_reason=ChannelDiagnosticReason.NONE,
+            measured_rotor_speed_rpm=None,
+            validated_rotor_speed_rpm=None,
+            rotor_speed_measurement_error_rpm=None,
+            rotor_speed_health=ChannelHealth.INVALID,
+            rotor_speed_diagnostic_reason=ChannelDiagnosticReason.MEASUREMENT_UNAVAILABLE,
             rotor_speed_value_is_held=False,
             rotor_speed_fault="none",
             rotor_speed_fault_type="none",
             rotor_speed_fault_parameters=(),
-            measured_exhaust_temperature_c=(
-                self.engine_model.state.exhaust_temperature_c
-            ),
-            validated_exhaust_temperature_c=(
-                self.engine_model.state.exhaust_temperature_c
-            ),
-            exhaust_temperature_measurement_error_c=0.0,
-            exhaust_temperature_health=ChannelHealth.VALID,
-            exhaust_temperature_diagnostic_reason=(
-                ChannelDiagnosticReason.NONE
-            ),
+            measured_exhaust_temperature_c=None,
+            validated_exhaust_temperature_c=None,
+            exhaust_temperature_measurement_error_c=None,
+            exhaust_temperature_health=ChannelHealth.INVALID,
+            exhaust_temperature_diagnostic_reason=ChannelDiagnosticReason.MEASUREMENT_UNAVAILABLE,
             exhaust_temperature_value_is_held=False,
             exhaust_temperature_fault="none",
             exhaust_temperature_fault_type="none",
             exhaust_temperature_fault_parameters=(),
             fuel_delivery_fault_active=False,
-            aggregate_sensor_health=ChannelHealth.VALID,
+            aggregate_sensor_health=ChannelHealth.INVALID,
             rotor_speed_sensor_sample_period_s=(
                 self._task_period_s(SENSOR_TASK)
             ),
@@ -1292,4 +1262,6 @@ class EngineSimulationCoordinator:
             plant_time_s=plant_diagnostics.model_time_s,
             plant_step_count=plant_diagnostics.step_count,
             plant_diagnostics=plant_diagnostics.pathsim,
+            numerical_guards=plant_diagnostics.numerical_guards,
+            saturations=plant_diagnostics.saturations,
         )

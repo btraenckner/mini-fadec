@@ -1,6 +1,6 @@
 # PathSim in Mini-FADEC
 
-Sprint 14 uses PathSim 0.24.0 as one selectable physical engine-plant
+Mini-FADEC uses PathSim 0.24.0 as one selectable physical engine-plant
 backend. It integrates a transparent three-state nonlinear grey-box model and
 returns the same project-owned `EngineState` and `EngineOutputs` types as the
 first-order reference plant.
@@ -25,12 +25,18 @@ All PathSim parameters are **unvalidated development assumptions**. The model
 is educational and is not a validated representation of a particular
 commercial engine.
 
+The [model capability matrix](../verification/model_suitability.md) scopes
+the integrated candidate. Use `python -m simulation.campaigns run pathsim`
+for isolated development scenarios and `python -m simulation.campaigns run system-pathsim`
+for the full integrated assessment with the original regression procedures.
+Investigate discrepancies using [recorded evidence](../verification/workbench.md).
+
 ## Setup and examples
 
 Install the existing development environment, including the exact PathSim pin:
 
 ```bash
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt -c requirements-lock.txt
 ```
 
 Run the learning examples from the repository root:
@@ -52,5 +58,6 @@ python -m simulation.scenarios.cli run SCN-PLANT-PS-001 \
   --plant pathsim_greybox_v1
 ```
 
-In the live dashboard, open `PLANT: FO`, select the backend while the engine is
-OFF, and inspect the read-only configuration and PathSim dynamic diagnostics.
+In **Live simulation**, use manual mode and open **Setup → Plant**. Select
+**PathSim nonlinear grey-box v1** while OFF with recording stopped. Inspect
+the configuration in Setup and the live solver values in **Details**.

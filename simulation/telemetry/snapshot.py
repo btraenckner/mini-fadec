@@ -15,7 +15,7 @@ from simulation.validation.sensor_validation import (
 )
 
 
-TELEMETRY_SCHEMA_VERSION = "1.3"
+TELEMETRY_SCHEMA_VERSION = "1.4"
 
 FaultParameterValue: TypeAlias = float | str | bool | None
 FaultParameters: TypeAlias = tuple[tuple[str, FaultParameterValue], ...]
@@ -130,3 +130,5 @@ class SimulationSnapshot:
     plant_time_s: float
     plant_step_count: int
     plant_diagnostics: PathSimPlantDiagnostics | None
+    numerical_guards: tuple[tuple[str, float], ...] = ()
+    saturations: tuple[tuple[str, float], ...] = ()
