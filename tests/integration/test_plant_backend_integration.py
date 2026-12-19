@@ -1,6 +1,7 @@
 """Application-level integration tests for selectable engine plants."""
 
 import csv
+from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -17,26 +18,24 @@ from simulation.plants.types import PlantModelKind, PlantSimulationError
 from simulation.telemetry.recorder import RunRecorder, RunRecorderParameters
 
 
-def test_application_defaults_to_first_order_and_can_use_pathsim() -> None:
-    first_order = create_application()
+def test_application_defaults_to_jetcat_pathsim() -> None:
+    default = create_application()
     pathsim = create_application(
         plant_config=plant_selection_for(
             PlantModelKind.PATHSIM_GREYBOX_V1
         )
     )
 
-    assert first_order.get_latest_snapshot().plant_model_id == "first_order"
+    assert default.engine_profile_id == "jetcat-p1000-pro"
+    assert default.get_latest_snapshot().plant_model_id == "pathsim_greybox_v1"
     assert pathsim.get_latest_snapshot().plant_model_id == (
         "pathsim_greybox_v1"
     )
-    assert (
-        first_order.coordinator.scheduler_config
-        == pathsim.coordinator.scheduler_config
-    )
-    assert type(first_order.coordinator.sensor_model) is type(
+    assert default.coordinator.scheduler_config == pathsim.coordinator.scheduler_config
+    assert type(default.coordinator.sensor_model) is type(
         pathsim.coordinator.sensor_model
     )
-    assert type(first_order.coordinator.speed_controller) is type(
+    assert type(default.coordinator.speed_controller) is type(
         pathsim.coordinator.speed_controller
     )
 
@@ -91,7 +90,7 @@ def test_pathsim_reaches_maximum_speed_without_sustained_egt_limiting() -> None:
 
     assert idle_reached
     assert snapshot.operating_state is EngineOperatingState.RUNNING
-    assert snapshot.rotor_speed_rpm == pytest.approx(128_000.0, rel=0.02)
+    assert snapshot.rotor_speed_rpm == pytest.approx(61_500.0, rel=0.02)
     assert maximum_egt_c <= (
         coordinator.egt_limiter.parameters.maximum_exhaust_temperature_c
     )
@@ -105,7 +104,11 @@ def test_plant_switching_is_off_only_and_creates_clean_state() -> None:
     service = create_application()
     service.set_throttle(0.9)
 
-    service.select_plant_model("pathsim_greybox_v1")
+    config = service.coordinator.plant_config
+    modified = replace(
+        config, pathsim=replace(config.pathsim, fuel_time_constant_s=0.16)
+    )
+    service.select_plant_model(modified)
     selected = service.get_latest_snapshot()
 
     assert selected.plant_model_id == "pathsim_greybox_v1"
@@ -118,20 +121,15 @@ def test_plant_switching_is_off_only_and_creates_clean_state() -> None:
     service.request_start()
     service.step()
     with pytest.raises(RuntimeError, match="only while the engine is OFF"):
+        service.select_plant_model(config)
+
+
+def test_retired_plant_rejected_without_fallback() -> None:
+    service = create_application()
+    before = service.get_latest_snapshot()
+    with pytest.raises(ValueError, match="unknown plant model"):
         service.select_plant_model("first_order")
-
-
-def test_switching_back_to_first_order_while_off_is_clean() -> None:
-    service = create_application(
-        plant_config=plant_selection_for("pathsim_greybox_v1")
-    )
-
-    service.select_plant_model("first_order")
-
-    snapshot = service.get_latest_snapshot()
-    assert snapshot.plant_model_id == "first_order"
-    assert snapshot.plant_diagnostics is None
-    assert snapshot.rotor_speed_rpm == 0.0
+    assert service.get_latest_snapshot() == before
 
 
 def test_dashboard_refresh_does_not_step_pathsim() -> None:
@@ -146,14 +144,8 @@ def test_dashboard_refresh_does_not_step_pathsim() -> None:
     assert service.get_plant_diagnostics() == before
 
 
-@pytest.mark.parametrize(
-    "model_id",
-    ("first_order", "pathsim_greybox_v1"),
-)
-def test_recording_contains_plant_snapshot_telemetry_and_metadata(
-    model_id: str,
-    tmp_path: Path,
-) -> None:
+def test_recording_contains_plant_snapshot_telemetry_and_metadata(tmp_path: Path):
+    model_id = "pathsim_greybox_v1"
     recorder = RunRecorder(
         RunRecorderParameters(base_directory=tmp_path)
     )
@@ -177,22 +169,19 @@ def test_recording_contains_plant_snapshot_telemetry_and_metadata(
     assert metadata["plant_model_id"] == model_id
     assert metadata["plant_configuration"]
     assert metadata["configuration_summary"]["engine_definition_id"] == (
-        "mini-fadec-reference-engine"
+        "jetcat-p1000-pro-public-greybox"
     )
     assert metadata["configuration_summary"]["fadec_calibration_id"] == (
-        "mini-fadec-reference-calibration"
+        "jetcat-p1000-pro-sil"
     )
     assert metadata["engine_definition"]["plant"]["model"] == model_id
     assert metadata["fadec_calibration"]["target_engine_id"] == (
-        "mini-fadec-reference-engine"
+        "jetcat-p1000-pro-public-greybox"
     )
     assert rows[-1]["plant_model_id"] == model_id
     assert float(rows[-1]["plant_time_s"]) == pytest.approx(0.051)
-    if model_id == "first_order":
-        assert rows[-1]["plant_effective_fuel"] == ""
-    else:
-        assert metadata["pathsim_package_version"] == "0.24.0"
-        assert rows[-1]["plant_effective_fuel"] != ""
+    assert metadata["pathsim_package_version"] == "0.24.0"
+    assert rows[-1]["plant_effective_fuel"] != ""
 
 
 def test_pathsim_failure_finalizes_active_recording(

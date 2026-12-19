@@ -63,6 +63,9 @@ class Campaigns(Page):
             [(p.display_name, p.profile_id) for p in list_engine_profiles()],
         )
         self.plant = combo("Plant backend", [m.value for m in PlantModelKind])
+        # Keep the canonical identities visible in the plan.
+        self.engine.setEnabled(False)
+        self.plant.setEnabled(False)
         self.scheduler = combo(
             "Scheduler",
             ["scenario", *[p.preset_name for p in list_scheduler_presets()]],
@@ -96,8 +99,7 @@ class Campaigns(Page):
         self.preset.activated.connect(
             lambda _: self.form(self.options[self.preset.currentData()])
         )
-        for field in (self.engine, self.plant, self.scheduler):
-            field.activated.connect(self.apply)
+        self.scheduler.activated.connect(self.apply)
         self.seeds.editingFinished.connect(self.apply)
         self.seeds.textEdited.connect(self.unvalidated)
         self.repeat.valueChanged.connect(self.apply)

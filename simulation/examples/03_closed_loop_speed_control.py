@@ -1,21 +1,22 @@
 """Run a closed-loop rotor-speed-control simulation."""
 
+from dataclasses import replace
+
 import matplotlib.pyplot as plt
 import numpy as np
 
+from simulation.configuration import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import (
-    LinearThrottleToSpeedScheduler,
     PIEngineSpeedController,
 )
 from simulation.core.types import AmbientConditions, ControlRequest, SensorData
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.operation.engine_state import EngineOperatingState
+from simulation.paths import example_plot
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.sensors.fault_injection import SensorFaultInjector
 from simulation.sensors.sensor_model import (
     ConfigurableSensorModel,
-    SensorModelConfiguration,
 )
-from simulation.paths import example_plot
 from simulation.ui.design import plot_style
 from simulation.validation.sensor_validation import (
     SensorSignalValidator,
@@ -38,15 +39,17 @@ def main() -> None:
     time_step_s = 0.01
     simulation_duration_s = 10.0
 
-    engine_model = FirstOrderEngineModel.running_at_idle()
-    scheduler = LinearThrottleToSpeedScheduler()
-    controller = PIEngineSpeedController(scheduler=scheduler)
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
+    profile = jetcat_p1000_pro_profile()
+    calibration = profile.fadec_calibration
+    scheduler = calibration.speed_schedule
+    controller = PIEngineSpeedController(scheduler, calibration.speed_controller)
     # Use random_seed=None to demonstrate non-reproducible measurement noise.
     sensor_model = ConfigurableSensorModel(
-        configuration=SensorModelConfiguration(random_seed=0)
+        configuration=replace(profile.engine_definition.sensors, random_seed=0)
     )
     fault_injector = SensorFaultInjector(random_seed=0)
-    sensor_validator = SensorSignalValidator()
+    sensor_validator = SensorSignalValidator(calibration.sensor_validation)
     ambient_conditions = AmbientConditions()
     previous_fuel_command = 0.0
 

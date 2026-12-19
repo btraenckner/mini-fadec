@@ -387,11 +387,10 @@ class Trace(Page):
             self.details.clear()
             return
         if r.get("historical"):
-            note = (
-                "Superseded by the implemented start and shutdown model."
-                if r["requirement"] == "EMR-006"
-                else "Original engine-model requirement."
-            )
+            note = {
+                "EMR-001": "Superseded by the JetCat 19,000–61,500 rpm speed schedule.",
+                "EMR-006": "Superseded by the implemented start and shutdown model.",
+            }.get(r["requirement"], "Original engine-model requirement.")
             self.details.setHtml(
                 f"<b>{escape(r['requirement'])}   ·   Historical reference</b>"
                 f"<p>{escape(r['title'])}</p><p>{note}</p>"

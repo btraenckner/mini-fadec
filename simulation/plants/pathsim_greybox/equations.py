@@ -1,6 +1,7 @@
 """Inspectable equations for the educational nonlinear grey-box plant."""
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -143,7 +144,13 @@ def calculate_algebraic_terms(
     compressor_load = (
         parameters.compressor_load_gain_per_s * nonnegative_speed**2
     )
-    friction_load = parameters.friction_load_gain_per_s * nonnegative_speed
+    # Smooth low-speed bearing drag tends to zero at rest. The old linear
+    # drag gave an extremely long, unsupported coast-down tail.
+    friction_load = (
+        parameters.friction_load_gain_per_s
+        * nonnegative_speed
+        / (nonnegative_speed + parameters.friction_knee_speed_ratio)
+    )
     unbounded_combustion_temperature_rise_c = combustion_effectiveness * (
         parameters.combustion_base_temperature_rise_c
         + parameters.linear_fuel_temperature_gain_c * state.effective_fuel
@@ -158,11 +165,16 @@ def calculate_algebraic_terms(
         parameters.minimum_gas_temperature_c,
         inputs.ambient_temperature_c
         + combustion_temperature_rise_c
-        - parameters.speed_temperature_cooling_gain_c * nonnegative_speed,
+        - combustion_effectiveness
+        * parameters.speed_temperature_cooling_gain_c
+        * nonnegative_speed,
     )
     if guard is not None and (
-        inputs.ambient_temperature_c + combustion_temperature_rise_c
-        - parameters.speed_temperature_cooling_gain_c * nonnegative_speed
+        inputs.ambient_temperature_c
+        + combustion_temperature_rise_c
+        - combustion_effectiveness
+        * parameters.speed_temperature_cooling_gain_c
+        * nonnegative_speed
         < parameters.minimum_gas_temperature_c
     ):
         guard("equilibrium_floor")
@@ -195,7 +207,11 @@ def calculate_combustion_effectiveness(
 ) -> float:
     """Return bounded physical combustion support without FADEC-state knowledge."""
 
-    if not inputs.fuel_enabled or state.effective_fuel <= 0.0:
+    if (
+        not inputs.fuel_enabled
+        or state.effective_fuel <= 0.0
+        or state.normalized_speed < parameters.minimum_lightoff_speed_ratio
+    ):
         return 0.0
     speed_sustain = smooth_transition(
         state.normalized_speed,
@@ -244,12 +260,22 @@ def calculate_thrust_n(
         0.5,
         1.2,
     )
-    return max(
-        0.0,
-        parameters.maximum_thrust_n
-        * normalized_speed**parameters.thrust_speed_exponent
-        * ambient_correction,
-    )
+    rpm = normalized_speed * parameters.maximum_speed_rpm
+    if rpm < parameters.idle_speed_rpm:
+        thrust = parameters.idle_thrust_n * (rpm / parameters.idle_speed_rpm) ** 2
+    else:
+        knots = (
+            parameters.idle_speed_rpm,
+            *parameters.intermediate_speeds_rpm,
+            parameters.maximum_speed_rpm,
+        )
+        # Extrapolate the last slope up to the integrator's speed bound.
+        i = min(bisect_right(knots, rpm) - 1, len(knots) - 2)
+        fraction = (i + (rpm - knots[i]) / (knots[i + 1] - knots[i])) / (len(knots) - 1)
+        thrust = parameters.idle_thrust_n + fraction * (
+            parameters.maximum_thrust_n - parameters.idle_thrust_n
+        )
+    return thrust * ambient_correction
 
 
 def constrain_state(

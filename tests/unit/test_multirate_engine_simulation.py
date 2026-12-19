@@ -18,7 +18,7 @@ from simulation.core.types import (
     RawSensorData,
     SensorData,
 )
-from simulation.models.engine_model import FirstOrderEngineModel
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.operation.state_machine import EngineOperationRequest
 from simulation.protection.protection_manager import ProtectionManager
@@ -181,7 +181,7 @@ class _RecordingProtectionManager(ProtectionManager):
         )
 
 
-class _RecordingEngineModel(FirstOrderEngineModel):
+class _RecordingEngineModel(PathSimGreyBoxEngineModel):
     def __init__(self) -> None:
         super().__init__()
         self.time_steps_s: list[float] = []

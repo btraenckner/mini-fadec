@@ -108,7 +108,7 @@ class LivePage(Page):
             "Engine setup",
             lambda: self.tabs.setCurrentIndex(2),
             "cog-outline",
-            hint="Select an engine profile, plant model and scheduler",
+            hint="Inspect the JetCat model and set scheduler timing",
         )
         self.faults_button = button(
             "Sensor faults",
@@ -561,17 +561,17 @@ class LivePage(Page):
                 "Return to manual control to change the engine or inject sensor faults."
             )
         elif rec:
-            reason = "Stop recording to change the engine configuration."
+            reason = "Stop recording to change the scheduler."
         elif f and f.snapshot.operating_state.value != "OFF":
             reason = "Shut down the engine or reset a fault. Setup unlocks at OFF."
         else:
             reason = ""
         self.setup_hint.setText(
             reason
-            or "Changes start a fresh simulation and clear live history and sensor faults."
+            or "JetCat P1000-PRO · PathSim. Changing timing resets the simulation, history and faults."
         )
         for field in self.config:
-            field.setEnabled(ready and not reason)
+            field.setEnabled(field is self.scheduler and ready and not reason)
 
     def refresh(self):
         f = self.session.take()

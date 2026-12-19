@@ -54,13 +54,13 @@ def inspect(window, output, second):
     window.live.play.click()
     wait_for(lambda: not window.live.frame.playing and not window.live.pending)
 
-    failed = "FADEC-SPD-003"
+    overshoot = "FADEC-SPD-003"
     for i, (page, _, _) in enumerate(NAVIGATION, 1):
         window.buttons[page].click()
         if page == "Test cases":
             window.cases.tests.choose("test", "TC-SPD-002")
         elif page == "Traceability":
-            window.trace.requirements.choose("requirement", failed)
+            window.trace.requirements.choose("requirement", overshoot)
         elif page == "Signal analysis":
             if window.trace.inspect.isEnabled():
                 window.trace.investigate()
@@ -93,7 +93,7 @@ def inspect(window, output, second):
         window.load(second)
         wait_for(lambda: window.loading is None)
         window.go("Traceability")
-        window.trace.requirements.choose("requirement", failed)
+        window.trace.requirements.choose("requirement", overshoot)
         window.trace.investigate()
         window.reports.investigate.click()
         wait_for(lambda: window.loading is None)
@@ -104,7 +104,7 @@ def inspect(window, output, second):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path, help="A complete system-pathsim package")
+    parser.add_argument("package", type=Path, help="A complete JetCat regression package")
     parser.add_argument(
         "--compare", type=Path, help="The corresponding standard package"
     )

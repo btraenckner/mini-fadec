@@ -1,10 +1,13 @@
 """Run a closed-loop speed simulation with exhaust-temperature protection."""
 
+from dataclasses import replace
+
 import matplotlib.pyplot as plt
 import numpy as np
 
+from simulation.application.composition import build_protection
+from simulation.configuration import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import (
-    LinearThrottleToSpeedScheduler,
     PIEngineSpeedController,
 )
 from simulation.core.types import (
@@ -13,18 +16,20 @@ from simulation.core.types import (
     ControlRequest,
     SensorData,
 )
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.operation.engine_state import EngineOperatingState
-from simulation.protection.protection_manager import ProtectionManager
+from simulation.paths import example_plot
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.protection.types import (
     ProtectionContext,
 )
-from simulation.sensors.fault_injection import SensorFaultInjector
+from simulation.sensors.fault_injection import (
+    ForcedValueSensorFault,
+    SensorChannel,
+    SensorFaultInjector,
+)
 from simulation.sensors.sensor_model import (
     ConfigurableSensorModel,
-    SensorModelConfiguration,
 )
-from simulation.paths import example_plot
 from simulation.ui.design import plot_style
 from simulation.validation.sensor_validation import (
     SensorSignalValidator,
@@ -47,16 +52,18 @@ def main() -> None:
     time_step_s = 0.01
     simulation_duration_s = 15.0
 
-    engine_model = FirstOrderEngineModel.running_at_idle()
-    scheduler = LinearThrottleToSpeedScheduler()
-    controller = PIEngineSpeedController(scheduler=scheduler)
-    protection_manager = ProtectionManager()
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
+    profile = jetcat_p1000_pro_profile()
+    calibration = profile.fadec_calibration
+    scheduler = calibration.speed_schedule
+    controller = PIEngineSpeedController(scheduler, calibration.speed_controller)
+    protection_manager = build_protection(calibration.fuel_protection)
     # Use random_seed=None to demonstrate non-reproducible measurement noise.
     sensor_model = ConfigurableSensorModel(
-        configuration=SensorModelConfiguration(random_seed=0)
+        configuration=replace(profile.engine_definition.sensors, random_seed=0)
     )
     fault_injector = SensorFaultInjector(random_seed=0)
-    sensor_validator = SensorSignalValidator()
+    sensor_validator = SensorSignalValidator(calibration.sensor_validation)
     ambient_conditions = AmbientConditions()
     previous_fuel_command = 0.0
 
@@ -76,7 +83,13 @@ def main() -> None:
     measured_exhaust_temperatures_c: list[float] = []
     estimated_thrusts_n: list[float] = []
 
-    for time_s in times_s:
+    for index, time_s in enumerate(times_s):
+        if index == round(7.0 / time_step_s):
+            fault_injector.activate(
+                SensorChannel.EXHAUST_TEMPERATURE, ForcedValueSensorFault(715.0)
+            )
+        if index == round(7.5 / time_step_s):
+            fault_injector.clear(SensorChannel.EXHAUST_TEMPERATURE)
         throttle_command = throttle_command_schedule(time_s)
         control_request = ControlRequest(throttle_command=throttle_command)
         nominal_sensor_data = sensor_model.measure(
@@ -178,6 +191,7 @@ def main() -> None:
         label="Limit",
     )
     axes[3].set_ylabel("EGT [°C]")
+    axes[3].axvspan(7, 7.5, alpha=0.15, label="Forced 715 °C reading")
     axes[3].legend()
     axes[3].grid()
 

@@ -112,22 +112,20 @@ QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg python -m pytest -q --junitxml="$data/r
 ruff check .
 ```
 
-For the screenshot exercise, use complete packages from both model runs.
-The nonlinear assessment may return a nonzero status because of engineering
-failures. Inspect each package before selecting it. Run the following in
-the project root with the virtual environment active.
+For the screenshot exercise, use a completed JetCat package. Pass
+`--compare` with a second recorded package to compare software revisions
+or noise seeds. Run the following in the project root.
 
 ```bash
 data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
-nonlinear=$(ls -dt "$data"/campaigns/*_system-pathsim_* | head -n 1)
-reference=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
-QT_QPA_PLATFORM=offscreen PYTHONPATH=. python tests/ui/capture.py "$nonlinear" --compare "$reference"
+standard=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
+QT_QPA_PLATFORM=offscreen PYTHONPATH=. python tests/ui/capture.py "$standard"
 ```
 
-The capture script uses temporary settings, starts the reference simulation,
+The capture script uses temporary settings, starts the JetCat simulation,
 commands throttle after idle, pauses it and visits every page. It follows
 `FADEC-SPD-003` into its recorded overshoot trace, opens the live tabs and
-optionally compares the other plant. Full windows are written under
+optionally compares another recording. Full windows are written under
 `$data/ui/after/{1366x768,1920x1080}/`. The script replaces those
 captures unless given a different `--output` directory. These are local QA
 outputs and stay out of version control. The pytest session uses a temporary

@@ -5,11 +5,11 @@ small gas turbine control and verifying integrated control software. A
 deterministic multi-rate scheduler connects the operating state machine,
 speed controller, protection manager, sensor effects, faults and plant.
 
-Two interchangeable plants support different engineering questions.
-First-order remains the portable regression reference. The nonlinear
-three-state PathSim grey-box plant is the primary candidate for investigating
-integrated dynamics, uncertainty and failure response. The same requirements
-can fail on that model. Both models lack independent physical validation.
+Every workflow uses one JetCat P1000-PRO plant. PathSim integrates
+effective fuel, shaft speed and gas temperature. [Public JetCat data](docs/configuration/real_engine_profiles.md)
+constrain the operating points. The dynamics and controller are engineering
+assumptions for simulation. See [Phase 2 results](docs/verification/integrated_findings.md)
+for the previous failures, measured response and remaining gaps.
 
 The project has a draft 26-requirement baseline, a controlled catalogue of
 24 formal tests, a campaign CLI, replayable evidence packages and a native Qt
@@ -24,7 +24,7 @@ simulated sensor and actuator interfaces.
 ## Get started
 
 Use Python 3.10 in a fresh virtual environment. From the repository root on
-macOS or Linux, install the tested dependency versions and run the reference
+macOS or Linux, install the tested dependency versions and run the JetCat
 campaign.
 
 ```bash
@@ -54,7 +54,8 @@ python -m simulation.application.workbench --open "$package"
 ```
 
 For a quick check, run `python -m simulation.campaigns run smoke`.
-For an integrated comparison, run `python -m simulation.campaigns run system-pathsim`.
+Run `python -m simulation.tools.jetcat_fidelity` to measure idle, full power
+and the return to idle without saving a package.
 A nonzero exit is meaningful. Review `report.md`, `matrix.csv` and the linked
 sample streams for failures, missing evidence and limits on suitability.
 
@@ -81,7 +82,8 @@ loads an existing campaign without running it again.
 - **Test cases** lets you check several tests across filters. Enter an
   optional campaign ID, choose **Plan 2 tests** for a pair, review the
   scenarios and select **Run campaign**. **Save JSON** preserves the plan.
-- **Live simulation → Engine setup** selects the profile, plant and scheduler
+- **Live simulation → Engine setup** shows the fixed JetCat configuration.
+  You can change the scheduler
   while the engine is OFF in manual mode with recording stopped. Use **Record**
   and **Start**, then adjust **Throttle** after **IDLE**. **Sensor faults**
   lets you inject RPM and EGT failures and simulate a fuel delivery loss.
@@ -101,13 +103,12 @@ python -m simulation.scenarios.cli run-all
 python -m simulation.examples.live_engine_dashboard
 ```
 
-The full suite includes experimental sensitivity and development scenarios.
-CI uses `-m "not experimental"` for the reference gate, runs a repeated
-headless smoke campaign and keeps only JUnit XML for seven days. The runner
-discards temporary campaign data. Manual workflow dispatch adds a separate
-development job. The dependency constraints
-capture a tested Python 3.10 environment. Refresh them from a clean environment
-after dependency review and rerun both model checks and reference regression.
+CI runs the integrated JetCat campaign, three plant checks, a repeated
+headless smoke campaign and the nonexperimental tests. The runner keeps
+only JUnit XML for seven days. Manual workflow dispatch adds the slow-sensor
+test and a partial environmental assessment. Use the full local test command
+above to include the experimental regression. The dependency constraints
+capture a tested Python 3.10 environment.
 
 ## Engineering documentation
 

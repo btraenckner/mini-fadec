@@ -124,7 +124,7 @@ def test_scenario_dropdown_shows_every_full_label_with_readable_spacing(dashboar
 def test_dashboard_plant_panel_selects_pathsim_and_shows_diagnostics(dashboard, qtbot):
     p = dashboard
     p.tabs.setCurrentIndex(2)
-    activate(p.plant, p.plant.findData("pathsim_greybox_v1"))
+    assert p.plant.count() == 1 and not p.plant.isEnabled()
     settle(qtbot, p)
     assert "PathSim" in p.info.text()
     assert "fuel_time_constant_s" in p.metadata.toPlainText()
@@ -146,7 +146,7 @@ def test_dashboard_hides_plant_selector_with_plant_panel(dashboard):
 
 def test_dashboard_selects_engine_profile_and_displays_evidence_level(dashboard, qtbot):
     p = dashboard
-    activate(p.profile, p.profile.findData("jetcat-p1000-pro"))
+    assert p.profile.count() == 1 and not p.profile.isEnabled()
     settle(qtbot, p)
     assert p.frame.profile == "jetcat-p1000-pro"
     assert "public-data grey-box" in p.info.text()
@@ -155,15 +155,12 @@ def test_dashboard_selects_engine_profile_and_displays_evidence_level(dashboard,
 
 def test_dashboard_axes_follow_selected_engine_profile_and_egt_limits(dashboard, qtbot):
     p = dashboard
-    for name, lo, hi in [("JetCat", 700, 720), ("ADW", 740, 760)]:
-        activate(
-            p.profile,
-            next(i for i in range(p.profile.count()) if name in p.profile.itemText(i)),
-        )
-        settle(qtbot, p)
-        np.testing.assert_allclose(p.intervene.getData()[1], (lo, lo))
-        np.testing.assert_allclose(p.limit.getData()[1], (hi, hi))
-        qtbot.waitUntil(lambda: p.charts.plots[1].viewRange()[1][1] >= hi)
+    assert "JetCat" in p.profile.currentText()
+    p.step.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0)
+    np.testing.assert_allclose(p.intervene.getData()[1], (700, 700))
+    np.testing.assert_allclose(p.limit.getData()[1], (720, 720))
+    qtbot.waitUntil(lambda: p.charts.plots[1].viewRange()[1][1] >= 720)
 
 
 def test_dashboard_axes_expand_for_outliers_and_negative_fault_values(
@@ -196,10 +193,10 @@ def test_dashboard_plant_selection_rejection_is_visible_while_running(dashboard,
     p.engine_buttons[0].click()
     qtbot.waitUntil(lambda: p.values[0].text() != "OFF")
     assert not p.plant.isEnabled()
-    p.send("plant", "pathsim_greybox_v1")
+    p.send("plant", "first_order")
     settle(qtbot, p)
     assert p.notice.isVisible()
-    assert p.frame.snapshot.plant_model_id == "first_order"
+    assert p.frame.snapshot.plant_model_id == "pathsim_greybox_v1"
 
 
 def test_dashboard_timing_panel_displays_read_only_diagnostics(dashboard, qtbot):

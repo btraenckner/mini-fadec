@@ -9,10 +9,8 @@ from simulation.configuration.engine_definition import EngineDefinition
 from simulation.configuration.fadec_calibration import FadecCalibration
 from simulation.configuration.profile_types import EngineConfigurationProfile
 from simulation.configuration.profiles import (
-    REFERENCE_ENGINE_PROFILE_ID,
+    JETCAT_P1000_PRO_PROFILE_ID,
     get_engine_profile,
-    reference_engine_definition,
-    reference_fadec_calibration,
 )
 from simulation.core.types import AmbientConditions
 from simulation.operation.state_machine import EngineOperationRequest
@@ -105,37 +103,24 @@ class SimulationService:
         self.engine_profile_fidelity: str | None = None
         self.sensor_random_seed = sensor_random_seed
         if coordinator is None:
-            if engine_profile is not None:
-                resolved_profile = (
-                    get_engine_profile(engine_profile)
-                    if isinstance(engine_profile, str)
+            profile = (
+                engine_profile
+                if isinstance(engine_profile, EngineConfigurationProfile)
+                else get_engine_profile(
+                    JETCAT_P1000_PRO_PROFILE_ID
+                    if engine_profile is None
                     else engine_profile
                 )
-                self.engine_definition = resolved_profile.engine_definition
-                if plant_config is not None:
-                    self.engine_definition = replace(
-                        self.engine_definition,
-                        plant=plant_selection_for(
-                            plant_config.model,
-                            base=self.engine_definition.plant,
-                        ),
-                    )
-                self.fadec_calibration = resolved_profile.fadec_calibration
-                self.engine_profile_id = resolved_profile.profile_id
-                self.engine_profile_fidelity = resolved_profile.fidelity.value
-            else:
-                self.engine_definition = (
-                    engine_definition
-                    or reference_engine_definition(plant=plant_config)
+            )
+            self.engine_definition = engine_definition or profile.engine_definition
+            if plant_config is not None:
+                self.engine_definition = replace(
+                    self.engine_definition, plant=plant_config
                 )
-                self.fadec_calibration = (
-                    fadec_calibration or reference_fadec_calibration()
-                )
-                if engine_definition is None and fadec_calibration is None:
-                    self.engine_profile_id = REFERENCE_ENGINE_PROFILE_ID
-                    self.engine_profile_fidelity = (
-                        "educational reference"
-                    )
+            self.fadec_calibration = fadec_calibration or profile.fadec_calibration
+            if engine_definition is None and fadec_calibration is None:
+                self.engine_profile_id = profile.profile_id
+                self.engine_profile_fidelity = profile.fidelity.value
             coordinator = create_configured_coordinator(
                 self.engine_definition,
                 self.fadec_calibration,

@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Catalog ID | `MINI-FADEC-TEST-CASES` |
-| Version | `0.1.0` |
+| Version | `0.2.0` |
 | Status | `DRAFT` |
 | Requirements baseline | `MINI-FADEC-CONTROL-REQ` version `0.1.0` |
 | Machine-readable source | `simulation/verification/test_cases.py` |
@@ -23,11 +23,9 @@ initial state, preconditions, ambient conditions, deterministic seed,
 procedure, maximum duration, termination condition, observed signals,
 acceptance criteria, scenario links, and automated-test references.
 
-All nominal cases use 15 °C, 101,325 Pa, and random seed 0. They are intended
-for the reference, JetCat P1000-PRO, and provisional AeroDesignWorks B350STG
-profiles with both supported plant backends. Compatibility is checked before
-execution. B350STG results remain family-proxy evidence and cannot support a
-physical-engine compliance claim.
+All nominal cases use 15 °C, 101,325 Pa and random seed 0. Catalogue
+0.2.0 limits execution to JetCat P1000-PRO with PathSim and its matched
+calibration. The baseline and acceptance criteria remain unchanged.
 
 `EXECUTABLE_SCENARIO` identifies an available procedure. `PARTIAL_AUTOMATION`
 records remaining evidence gaps even when some procedures can run.
@@ -103,7 +101,7 @@ multiple tests and one test can require several scenarios.
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-SPD-001`
 - Procedure: Evaluate throttle below, at, between, and above 0.0 and 1.0 for
-  every controlled profile; compare with the analytical linear schedule.
+  the JetCat profile; compare with the analytical linear schedule.
 - Evidence: Requested and clamped throttle, scheduled speed, endpoint values,
   and maximum schedule error.
 
@@ -273,9 +271,8 @@ multiple tests and one test can require several scenarios.
   bounded behavior.
 - Evidence: Ambient conditions, controlled profile/backend, plant outputs,
   final fuel, and scenario result.
-- Open prerequisite: The reference plant does not model physical ambient
-  sensitivity. These passing SIL interface checks therefore do not establish
-  physical operating-envelope compliance.
+- Open prerequisite: The JetCat thermal offset and pressure correction
+  lack off-design validation. Physical operating-envelope compliance remains open.
 
 ## Result interpretation
 

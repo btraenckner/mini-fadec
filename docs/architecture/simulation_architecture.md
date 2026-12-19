@@ -3,10 +3,9 @@
 ## Purpose
 
 The simulation separates the educational SIL plant, control, protection,
-operator interfaces and verification services. Both plants implement the same
-project-owned interface. The first-order reference has two dynamic states.
-The integrated PathSim candidate adds effective fuel lag and nonlinear spool
-and thermal dynamics. Their supported evidence is defined in the
+operator interfaces and verification services. The JetCat P1000-PRO
+PathSim plant models effective fuel, nonlinear shaft motion and gas
+temperature. Its supported evidence is defined in the
 [model capability matrix](../verification/model_suitability.md).
 
 ## Signal Architecture
@@ -41,10 +40,9 @@ plant diagnostics and explicit simulation-only evaluators.
 - `simulation/configuration/` separates versioned physical engine definitions
   from versioned FADEC calibration and validates their compatibility before a
   runtime is created.
-- `simulation/plants/` defines `EnginePlant`, the selection factory, first-order
-  configuration and PathSim implementation. Only its adapter drives the solver.
-- `simulation/models/` contains rotor-speed and EGT plant dynamics plus
-  algebraic thrust and fuel-flow estimates.
+- `simulation/plants/` defines `EnginePlant`, the factory, the PathSim
+  implementation and the thrust and fuel-flow estimates. Only its adapter
+  drives the solver.
 - `simulation/sensors/` converts engine truth into measured rotor speed and
   EGT and contains simulation-only fault injection.
 - `simulation/validation/` checks availability, physical range, rate of change,
@@ -83,7 +81,7 @@ Application construction has two independent typed inputs:
 - `EngineDefinition` describes what the software is connected to: engine
   identity and version, published hardware facts and their provenance,
   selected plant backend and parameters, installed sensor behavior, actuator
-  command capability, and the approved physical operating envelope.
+  command capability and the assumed SIL operating envelope.
 - `FadecCalibration` describes how the control software is tuned for that
   engine: throttle-to-speed schedule, controller gains, state-machine
   thresholds, sensor validation, and every centralized fuel-protection value.
@@ -97,16 +95,14 @@ Compatibility validation rejects a calibration targeted at another engine,
 speed schedules or protection thresholds outside the operating envelope,
 sensor and validator ranges that cannot observe the protected limits,
 inconsistent start thresholds, unsupported starter or ignition commands, and
-fuel ranges outside the actuator interface. Dashboard plant and scheduler
+fuel ranges outside the actuator interface. Dashboard scheduler
 changes rebuild the runtime while retaining the same engine identity and FADEC
 calibration.
 
 An `EngineConfigurationProfile` pairs one compatible definition and
-calibration with a stable ID and evidence level. The dashboard can select a
-profile only while `OFF`; it reconstructs the whole runtime but preserves the
-chosen First-order or PathSim backend. The scenario runner receives the same
-profile ID, so runner recordings retain profile traceability rather than
-silently returning to the reference engine.
+calibration with a stable ID and evidence level. The workbench, CLI and
+scenario runner all use `jetcat-p1000-pro` and `pathsim_greybox_v1`.
+The same pair supplies defaults for direct coordinator construction.
 
 Every recording captures the complete serialized engine definition and FADEC
 calibration in `metadata.json`, together with their identifiers and versions.
@@ -139,11 +135,10 @@ Setting the seed to `None` enables non-reproducible demonstration noise.
 Reset clears retained measurements and restores the initial random state
 without resetting the engine plant.
 
-The default values are initial modelling assumptions, not validated hardware
-specifications. Rotor speed uses 50 rpm noise, 10 rpm quantization, and a
-0 to 150,000 rpm range. EGT uses 1 °C noise, 0.5 °C quantization, and a
--50 to 1,000 °C range. The active scheduler preset defines their common
-runtime release period.
+The JetCat sensor configuration uses 25 rpm noise, 10 rpm quantization
+and a 0 to 70,000 rpm range. EGT uses 1.5 °C noise, 0.5 °C quantization
+and a −50 to 800 °C range. Noise figures are assumed standard deviations.
+The scheduler preset defines the common runtime release period.
 
 ## Fault Injection
 
@@ -177,9 +172,9 @@ persist for 0.20 s before recovery to `VALID`. Stuck checks are enabled only by
 narrow operating context such as starter, ignition, changing commands, or
 shutdown, avoiding false detection for a legitimately stopped engine.
 
-Initial validation bounds are 0 to 145,000 rpm and -50 to 950 °C. Rate limits
-are 100,000 rpm/s and 1,500 °C/s; these values accommodate the current plant's
-normal startup and transient behavior and are not validated hardware limits.
+The JetCat validation bounds are 0 to 68,000 rpm and −50 to 780 °C.
+The rate limits are 80,000 rpm/s and 1,500 °C/s. These are simulation
+settings.
 
 During a violation, the validator uses the last known valid value rather than
 truth. For an `INVALID` channel this held value expires after 0.20 s, after
@@ -261,17 +256,17 @@ it does not change numeric arbitration.
 Rotor acceleration is calculated only from consecutive validated speed
 samples. The first valid sample initializes the estimator at zero, state
 changes and resets clear its history, and unavailable validated speed produces
-no estimate. A configurable first-order filter with a 0.05 s time constant
+no estimate. A configurable first-order filter with a 0.08 s time constant
 reduces measurement-noise sensitivity. This adds a small, deterministic delay.
 
-The initial acceleration intervention region is 12,000 to 20,000 rpm/s.
+The initial acceleration intervention region is 12,000 to 55,000 rpm/s.
 Above the soft threshold the acceleration upper limit decreases linearly
 toward zero. Fuel restriction is immediate, while release is limited to 1.0
 command unit/s to avoid limit cycling. Acceleration protection is enabled in
 IDLE and RUNNING, preserving CRANKING and IGNITION behavior.
 
 The deceleration limiter is a normal-operation lower bound based on the prior
-manager-approved command. It permits fuel to decrease by at most 0.5 command
+manager-approved command. It permits fuel to decrease by at most 0.4 command
 unit/s in IDLE and RUNNING. It is reset or bypassed during cutoff conditions.
 
 Overspeed thresholds are derived from the controller scheduler's configured
@@ -547,7 +542,7 @@ to scenario and executable `REQ-*` identifiers. Scenario reports capture the
 active baseline identifier, version, and lifecycle status. The source-controlled
 human baseline and traceability matrix live in `docs/requirements/` and
 `docs/verification/`; a structural trace does not by itself claim that a
-requirement passed for every engine profile.
+requirement passed for a given recording.
 
 `simulation.verification.test_cases` owns the versioned formal test catalog.
 Each immutable specification records applicability, controlled environment,

@@ -6,13 +6,9 @@ from dataclasses import dataclass
 from enum import Enum
 
 from simulation.configuration._serialization import configuration_to_dict
-from simulation.configuration.aerodesignworks_b350_stg import (
-    AERODESIGNWORKS_B350_STG_PROFILE_ID,
-)
 from simulation.configuration.jetcat_p1000_pro import (
     JETCAT_P1000_PRO_PROFILE_ID,
 )
-from simulation.configuration.profiles import REFERENCE_ENGINE_PROFILE_ID
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.plants.types import PlantModelKind
 from simulation.verification.baseline import (
@@ -284,16 +280,9 @@ class TestCaseCatalog:
         return configuration_to_dict(self)
 
 
-_ALL_PROFILES = (
-    REFERENCE_ENGINE_PROFILE_ID,
-    JETCAT_P1000_PRO_PROFILE_ID,
-    AERODESIGNWORKS_B350_STG_PROFILE_ID,
-)
+_ALL_PROFILES = (JETCAT_P1000_PRO_PROFILE_ID,)
 
-_ALL_PLANTS = (
-    PlantModelKind.FIRST_ORDER,
-    PlantModelKind.PATHSIM_GREYBOX_V1,
-)
+_ALL_PLANTS = (PlantModelKind.PATHSIM_GREYBOX_V1,)
 
 _NOMINAL_ENVIRONMENT = TestEnvironment(
     name="ISA sea level",
@@ -302,9 +291,10 @@ _NOMINAL_ENVIRONMENT = TestEnvironment(
     random_seed=0,
 )
 
+TEST_CASE_CATALOG_VERSION = "0.2.0"
+
 _DEFAULT_APPLICABILITY = (
-    "Execute for every compatible engine profile and supported plant backend. "
-    "The B350STG result is provisional family-proxy evidence only."
+    "JetCat P1000-PRO PathSim grey-box with its matched SIL calibration."
 )
 
 _RESULT_RULES = TestCaseResultRules(
@@ -1093,7 +1083,7 @@ def fadec_test_case_catalog() -> TestCaseCatalog:
     )
     return TestCaseCatalog(
         catalog_id="MINI-FADEC-TEST-CASES",
-        version="0.1.0",
+        version=TEST_CASE_CATALOG_VERSION,
         status=TestCaseCatalogStatus.DRAFT,
         requirements_baseline_id=baseline.baseline_id,
         requirements_baseline_version=baseline.version,

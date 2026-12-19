@@ -2,13 +2,13 @@
 
 import pytest
 
+from simulation.configuration import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import (
-    LinearThrottleToSpeedScheduler,
     PIEngineSpeedController,
 )
 from simulation.core.types import AmbientConditions, ControlRequest, SensorData
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.operation.engine_state import EngineOperatingState
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.sensors.fault_injection import SensorFaultInjector
 from simulation.sensors.sensor_model import ConfigurableSensorModel
 from simulation.validation.sensor_validation import (
@@ -18,9 +18,10 @@ from simulation.validation.sensor_validation import (
 
 
 def test_controller_tracks_scheduled_rotor_speed() -> None:
-    engine_model = FirstOrderEngineModel.running_at_idle()
-    scheduler = LinearThrottleToSpeedScheduler()
-    controller = PIEngineSpeedController(scheduler=scheduler)
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
+    calibration = jetcat_p1000_pro_profile().fadec_calibration
+    scheduler = calibration.speed_schedule
+    controller = PIEngineSpeedController(scheduler, calibration.speed_controller)
     sensor_model = ConfigurableSensorModel()
     fault_injector = SensorFaultInjector()
     sensor_validator = SensorSignalValidator()
@@ -28,7 +29,7 @@ def test_controller_tracks_scheduled_rotor_speed() -> None:
     control_request = ControlRequest(throttle_command=0.7)
 
     initial_speed_rpm = engine_model.state.rotor_speed_rpm
-    assert initial_speed_rpm == pytest.approx(39_000.0)
+    assert initial_speed_rpm == pytest.approx(19_000.0)
 
     time_step_s = 0.01
     number_of_steps = int(10.0 / time_step_s)

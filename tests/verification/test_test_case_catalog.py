@@ -21,7 +21,7 @@ def test_catalog_is_draft_complete_and_json_serializable() -> None:
     catalog = fadec_test_case_catalog()
 
     assert catalog.catalog_id == "MINI-FADEC-TEST-CASES"
-    assert catalog.version == "0.1.0"
+    assert catalog.version == "0.2.0"
     assert catalog.status is CatalogStatus.DRAFT
     assert catalog.requirements_baseline_id == "MINI-FADEC-CONTROL-REQ"
     assert catalog.requirements_baseline_version == "0.1.0"

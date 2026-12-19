@@ -49,7 +49,7 @@ def test_running_snapshot_contains_setpoint_and_engine_outputs() -> None:
             break
 
     assert snapshot.operating_state is EngineOperatingState.RUNNING
-    assert snapshot.speed_setpoint_rpm == pytest.approx(83_500.0)
+    assert snapshot.speed_setpoint_rpm == pytest.approx(40_250.0)
     assert snapshot.measured_rotor_speed_rpm > 0.0
     assert snapshot.measured_exhaust_temperature_c > 15.0
     assert snapshot.estimated_thrust_n > 0.0

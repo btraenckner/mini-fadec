@@ -1,7 +1,7 @@
 # Verification campaigns and recorded evidence
 
 A campaign is one controlled configuration and a finite set of procedures.
-Use a separate campaign for each plant or engine profile. The manager validates
+Every new plan uses the JetCat P1000-PRO. The manager validates
 the whole plan before running a scenario. Each scenario, seed and repetition
 gets a fresh runner, application, plant, scheduler, recorder and output path.
 
@@ -22,14 +22,14 @@ python -m simulation.campaigns run smoke --seed 0 --seed 5
 
 | Built-in selection | Intended question |
 |---|---|
-| `standard` | Do the 23 fully executable formal tests pass on the reference configuration? Shared procedures yield 18 scenario executions per seed and repetition. |
-| `system-pathsim` | How does the same integrated regression behave with the nonlinear candidate? Failures need investigation. |
+| `standard` | Do the 23 fully executable formal tests pass on JetCat PathSim? Shared procedures yield 18 scenario executions per seed and repetition. |
 | `smoke` | Do the hot-start and hung-start procedures complete with sufficient evidence? |
 | `ambient` | Can three synthetic environmental challenges run? The formal environmental objective remains incomplete. |
 | `pathsim` | Do the three standalone development procedures run on their designated plant? |
 | `latency` | Does the slow-sensor experiment meet the cutoff deadline? |
 
-The last two groups can yield a scenario verdict without executing a formal
+The legacy CLI name `system-pathsim` resolves to `standard` and writes a
+`standard` package. The last two groups in the table can yield a scenario verdict without executing a formal
 baseline requirement. Neither credits a regression procedure by similarity.
 
 The CLI reports progress on standard error and prints the final package path
@@ -47,9 +47,9 @@ selection uses the current baseline and test catalogue.
 {
   "schema_version": "1.0",
   "campaign_id": "start-repeat",
-  "description": "Check hot-start repeatability on the generic reference",
+  "description": "Check JetCat hot-start repeatability",
   "baseline_version": "0.1.0",
-  "catalog_version": "0.1.0",
+  "catalog_version": "0.2.0",
   "test_cases": ["TC-START-001"],
   "seeds": [0],
   "repetitions": 2
@@ -63,7 +63,7 @@ are rejected. Review the resolved plan and manifest before using the results.
 | Selection | Rules |
 |---|---|
 | `test_cases`, `scenario_groups` | Select at least one test or group. Groups are `regression`, `environment`, `pathsim`, `slow-controller` and `slow-sensors`. Procedures are deduplicated in library order. Every check in a selected scenario runs. All tests whose full set of scenarios is included enter scope. |
-| `engine_profile`, `plant` | Defaults are `mini-fadec-reference` and `first_order`. Use `list` for registered profiles. The other backend is `pathsim_greybox_v1`. A procedure can lock its backend. |
+| `engine_profile`, `plant` | The sole combination is `jetcat-p1000-pro` and `pathsim_greybox_v1`. Both fields default to these values. |
 | `software_configuration` | `profile` resolves the matched calibration. An explicit `calibration_id@version` must match that pair. The source archive identifies the software implementation. |
 | `scheduler_preset` | `scenario` uses the required preset or `nominal-multirate`. A specific preset must satisfy every selected procedure. Experimental timing is restricted to experimental procedures. |
 | `initial_state`, `ambient_temperature_c`, `ambient_pressure_pa` | Cold `OFF` only. Leave both ambient values null for procedure defaults. Explicit values must match each selected challenge. |

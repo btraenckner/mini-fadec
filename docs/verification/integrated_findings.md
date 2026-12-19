@@ -1,123 +1,97 @@
-# Integrated SIL findings from 2026-12-17
+# JetCat P1000-PRO integrated SIL findings
 
-## Scope
+## What changed in Phase 2
 
-These observations use the generic reference profile and matching calibration
-1.0.0, the draft baseline and catalogue 0.1.0, seed 0 and the scheduler presets
-defined by each procedure. The backends are first-order 1.0.0 and PathSim
-grey-box 0.2.0 with PathSim 0.24.0. The comparison changes the plant while
-leaving the control software, fault path, limits and procedure deadlines in
-place. The model coefficients remain development assumptions.
+The pre-change comparison used commit `90a262e` with
+`system-pathsim --profile jetcat-p1000-pro`. The revised configuration
+uses `standard` with definition and SIL calibration 2.0.0, PathSim plant
+1.0.0, PathSim 0.24.0, seed zero, one repetition and the original scenario
+timing. Both runs started cold. This compares the same engine example with
+the same control requirements, scenarios and evaluators.
 
-The runs used Python 3.10.4 with local simulation changes on base revision
-`5435da8`. Each package includes its own simulation source archive. The
-manifest identifies the dirty working tree. Rerun the
-[campaign definitions](campaigns.md) to assess a different revision.
+| Observation | Previous JetCat | Revised JetCat |
+|---|---:|---:|
+| Scenarios passed | 9/18 | 18/18 |
+| Requirements passed | 9 | 25 |
+| Requirements failed | 6 | 0 |
+| Requirements incomplete | 10 | 0 |
+| Requirements outside this selection | 1 | 1 |
+| Peak validated speed overshoot at 70% demand | 18.667% | 0.677% |
+| Normal shutdown to OFF | Timed out | 6.940 s |
 
-| Selection | Execution evidence | Baseline result |
-|---|---|---|
-| `standard` | 18 completed and passed | 25 PASS, 1 NOT_RUN |
-| `system-pathsim` | 10 passed, 2 completed with failures, 5 timed out and 1 failed a required action | 11 PASS, 4 FAIL, 10 INCOMPLETE, 1 NOT_RUN |
-| `smoke --repeat 2` | 4 completed and passed | 2 PASS, 24 NOT_RUN |
-| `ambient` | 3 synthetic challenges completed and passed | 1 INCOMPLETE, 25 NOT_RUN |
-| `pathsim` | 3 development procedures passed | 26 NOT_RUN |
-| `latency` | 1 experimental procedure completed with a failure | 26 NOT_RUN |
+The earlier [generic assessment](https://github.com/btraenckner/mini-fadec/blob/90a262e/docs/verification/integrated_findings.md)
+used a different profile. Its 7.029% overshoot and its acceleration limits
+belong to that earlier configuration.
 
-The final reference and integrated packages have directory suffixes
-`standard_07b0d3472b` and `system-pathsim_4a310caa9e`. Replaying all four
-smoke executions from the extracted source archive in the same environment
-reproduced the check results and byte-identical snapshots, telemetry and
-events. The archive comparison excluded wall-clock times and paths.
+## Tracing the failures
 
-## Coast-down
+- **FADEC-OPS-003 and FADEC-DEC-001** depended on reaching a stopped
+  condition. The previous drag law produced a long coast-down tail. The
+  revised spool balance fits idle and maximum fuel and has low-speed
+  drag that vanishes at rest. The normal sequence reached IDLE in 2.341 s
+  and OFF 6.940 s after the shutdown request, inside 8 s. The separate
+  deceleration case reached OFF in 6.240 s. Reset while turning remains
+  rejected. The stopped reset succeeds after recovery.
+- **FADEC-SPD-003 and FADEC-ACC-001** exposed the mismatch between the
+  old controller, fuel response and shaft load. The scheduled feedforward,
+  PI trim and earlier acceleration intervention reduced the transient.
+  The step to 48,750 rpm settled in 2.700 s. Peak estimated acceleration
+  was 22,794 rpm/s against the JetCat hard setting of 55,000 rpm/s plus
+  the pre-existing 2,500 rpm/s evaluator tolerance. The 3% overshoot
+  criterion and hard acceleration setting stayed fixed.
+- **FADEC-OVS-001 and FADEC-PROT-001** lacked evidence of the required
+  constraining limits. The revised nominal response leaves headroom for
+  the injected stimuli. The overspeed reduction and concurrent protection
+  cases now record actual arbitration. The thermal cap no longer masks
+  nominal peak evidence. The 700/720 °C SIL settings stay in effect.
 
-On the nonlinear plant, `SCN-NORMAL-001` requested shutdown at 6.901 s.
-The first SHUTDOWN snapshot at 6.921 s showed 96,051.62 rpm of plant truth.
-At 24.996 s, applied fuel was zero and validated speed was still 7,340 rpm.
-The stop threshold is 500 rpm. The procedure timed out at 25 s without OFF.
+The changes were evaluated together. These observations cannot isolate a
+unique physical cause or assign a percentage of the improvement to each
+coefficient. The [calibration](../configuration/engine_definition_and_fadec_calibration.md)
+and [plant equations](../pathsim/model_equations.md) expose the assumptions.
 
-The [spool equation](../pathsim/model_equations.md#normalized-spool-dynamics)
-allows a separate numerical check during unpowered coast-down. With no
-starter or combustion torque, normalized speed `n` obeys
-`dn/dt = -a n - b n²` with `a = 0.04` and `b = 0.55` for the recorded
-configuration. Its solution for elapsed time `t` from speed `n0` is
-
-```text
-n(t) = a n0 / ((a + b n0) exp(a t) - b n0)
-```
-
-Using `n0 = 96051.62 / 128000` and `t = 18.075 s` predicts 7,386.32 rpm.
-The saved plant truth was 7,386.32 rpm. Continuing this equation predicts
-about 72.1 s from the first SHUTDOWN sample to 500 rpm. This extrapolation
-is a consequence of the assumed loads. It is neither an observed stopping
-time nor a physical validation result. The 8 s software objective failed on this configuration. The first-order
-reference reached OFF in 7.800 s after the command.
-
-The rapid-reduction and soft-overspeed scenarios also timed out in SHUTDOWN,
-as did the two scheduled lifecycle copies. The fault-reset procedure timed
-out waiting to issue `reset_when_stopped` at 29.001 s with validated speed
-4,470 rpm. That missing precondition cannot establish whether the final
-reset would have succeeded. Review `FADEC-OPS-003` and `FADEC-DEC-001`
-together with the evidence gaps on related cases.
-
-## Throttle step
-
-`SCN-TRANSIENT-001` and its scheduled copy exposed acceleration and
-overshoot failures on the nonlinear plant. For the 0.70 step the independent
-schedule target is 101,300 rpm. The table uses the nominal multi-rate run.
-
-| Measure | First-order | PathSim | Acceptance |
-|---|---:|---:|---|
-| Peak validated speed overshoot | 2.784% | 7.029% | Strictly below 3% within 8 s |
-| Peak estimated acceleration | 20,851 rpm/s | 26,007 rpm/s | 20,000 rpm/s plus 2,500 rpm/s evaluation tolerance |
-| Settling time | 7.035 s | 7.325 s | At most 10 s including the required dwell |
-
-The nonlinear acceleration peak exceeded the tolerance-adjusted limit by
-3,507 rpm/s. The reported engineering margin uses the nominal limit with
-tolerance stored separately. `FADEC-ACC-001` and `FADEC-SPD-003` failed.
-The combustion temperature-rise cap engaged at about 1.916 s, leaving the
-peak EGT objective incomplete. Use the [comparison commands](workbench.md)
-to examine the applied input, lagged input, limiter events and validated
-speed around the step before assuming a single cause.
-
-### Sensor-noise sensitivity
-
-Two additional `TC-SPD-002` campaigns varied the configured random seed
-while retaining the same acquisition and control periods. Each execution
-ran all checks in `SCN-TRANSIENT-001`.
-
-| Seed | Reference overshoot | Reference peak acceleration | PathSim overshoot | PathSim peak acceleration |
-|---:|---:|---:|---:|---:|
-| 0 | 2.784% | 20,851 rpm/s | 7.029% | 26,007 rpm/s |
-| 1 | 2.626% | 21,868 rpm/s | 7.947% | 26,225 rpm/s |
-| 2 | 2.675% | 19,006 rpm/s | 7.354% | 26,454 rpm/s |
-
-All six runs met the settling criterion. All three nonlinear runs exceeded
-both the overshoot and acceleration criteria. This limited sensitivity check
-establishes repeatability of the discrepancy across these noise sequences.
-It does not estimate a failure probability or a validated uncertainty range.
+## Reproduce the comparison
 
 ```bash
-python -m simulation.campaigns test TC-SPD-002 --plant first_order --seed 0 --seed 1 --seed 2
-python -m simulation.campaigns test TC-SPD-002 --plant pathsim_greybox_v1 --seed 0 --seed 1 --seed 2
+python -m simulation.campaigns run standard
+python -m simulation.campaigns run pathsim
+python -m simulation.tools.jetcat_fidelity
+python -m simulation.tools.jetcat_fidelity --seed 1
+python -m simulation.tools.jetcat_fidelity --seed 42
 ```
 
-## Timing and environment
+The fidelity command uses the application runtime with 10 ms observations
+at static ISA. It requests startup at zero demand, holds for 8 s, steps
+to full for 11 s and returns to idle for 11 s. Each row is the mean of
+the final second of that stage for seed zero.
 
-The experimental slow-sensor case recorded a dropout at 5.641 s and cutoff
-at 5.661 s. The 20 ms delay exceeded the 10 ms criterion. Nominal acquisition
-and validation at 5 ms gave 5 ms in `SCN-FAULT-001`. These are sample and
-response observations in logical time. Additional injection phases would
-be necessary to characterize the worst case.
+| Operating point | Speed (rpm) | Estimated thrust (N) | Estimated flow (mL/min) | EGT (°C) |
+|---|---:|---:|---:|---:|
+| Idle | 18,869 | 44.38 | 548.9 | 479.8 |
+| Full | 61,475 | 1,098.93 | 3,198.0 | 669.8 |
+| Returned to idle | 18,819 | 44.15 | 549.4 | 480.1 |
 
-The synthetic ambient challenges establish controlled inputs and finite
-responses. `FADEC-ENV-001` still lacks independent temperature and pressure
-response data, approved operating bounds and a complete critical sweep.
+The [2025 endpoints](https://www.jetcat.de/jetcat/2025/250730/DataSheet-P1000-PRO-Versions%20V1.2.pdf#page=1) constrain this fit.
+The [2021 transition times](https://www.jetcat.de/jetcat/produkte/pro/JetCat-P1000-BasicTechnicalInformation-2021-16-02.pdf#page=7) are 5 s in each
+direction without a stated crossing convention. We measure first entry
+within 425 rpm of the target (1% of the 42,500 rpm span). Seeds 0, 1
+and 42 reached full in 4.67 s and returned in 4.94, 4.93 and 4.93 s.
+No solver guard or model saturation was recorded in these runs. The ±1 s
+regression band is a local engineering choice. The separate controlled
+settling evaluator includes a dwell. These checks show consistency with
+a small set of public data. Independent validation remains open.
 
-## Follow-up
+## Open evidence
 
-Review the control and model assumptions separately. Evaluate the sensitivity
-of the transient to input lag and spool loads using documented synthetic
-variants. Review coast-down and peak temperature against independent data
-if available. Repeat the same acceptance tests after each controlled change.
-Keep unresolved discrepancies visible in the verification matrix.
+| Selection | Observed outcome | Interpretation |
+|---|---|---|
+| `standard` | 23 executable tests, 18 shared scenarios, 25 PASS and one NOT_RUN | FADEC-ENV-001 lies outside this selection. |
+| `pathsim` | 3/3 development scenarios passed | These provide no additional baseline credit. |
+| `ambient` | 3/3 procedures passed, exit 3 | FADEC-ENV-001 remains INCOMPLETE. The inputs propagate, but a validated environmental model, approved corners and a complete critical sweep are missing. |
+| `latency` | SCN-SCHED-006 failed, exit 1 | With deliberately slow sampling, cutoff took 20 ms against 10 ms. This experimental timing is outside the standard configuration. |
+
+The most useful further evidence would be independent timestamped speed,
+fuel, EGT and thrust traces with measured ambient conditions and documented
+sensor lag. Reserve separate operating points for validation. A published
+maximum and a nominal transition time cannot determine the off-design
+response or justify a physical compliance claim.

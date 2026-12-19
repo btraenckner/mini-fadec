@@ -5,7 +5,6 @@ import math
 import pytest
 
 from simulation.core.types import ActuatorCommand, AmbientConditions
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.plants.factory import create_engine_plant
 from simulation.plants.interfaces import EnginePlant
 from simulation.plants.pathsim_greybox.config import (
@@ -78,7 +77,7 @@ def test_decoupled_rk4_lags_converge_to_analytical_solutions():
                 abs(diag.pathsim.effective_fuel - 0.6 * (1 - math.exp(-0.3 / 0.15))),
                 abs(
                     diag.latest_exhaust_temperature_c
-                    - (15 + 100 * math.exp(-0.3 / 0.35))
+                    - (15 + 100 * math.exp(-0.3 / 0.7))
                 ),
             )
         )
@@ -88,23 +87,26 @@ def test_decoupled_rk4_lags_converge_to_analytical_solutions():
     assert errors[-1][1] < 1e-7
 
 
-def test_euler_starter_step_refinement_and_closed_form():
-    errors = []
-    for n in (40, 80, 160):
-        plant = FirstOrderEngineModel()
-        for _ in range(n):
-            plant.step(ActuatorCommand(0, starter_commanded=True), AMBIENT, 0.8 / n)
-        rpm = plant.state.rotor_speed_rpm
-        assert rpm == pytest.approx(35000 * (1 - (1 - 1 / n) ** n))
-        errors.append(abs(rpm - 35000 * (1 - math.exp(-1))))
-    assert errors[2] < 0.51 * errors[1] < 0.51**2 * errors[0]
+def test_starter_with_zero_load_matches_constant_acceleration():
+    config = PathSimGreyBoxConfig(
+        compressor_load_gain_per_s=0, friction_load_gain_per_s=0
+    )
+    plant = PathSimGreyBoxEngineModel(config)
+    for _ in range(80):
+        plant.step(ActuatorCommand(0, starter_commanded=True), AMBIENT, 0.01)
+    expected = 0.8 * config.starter_torque_gain_per_s / config.normalized_inertia
+    assert plant.state.rotor_speed_rpm == pytest.approx(
+        expected * config.maximum_speed_rpm
+    )
 
 
 def test_guard_latches_across_releases_and_reset_clears():
     plant = PathSimGreyBoxEngineModel(
         PathSimGreyBoxConfig(
+            maximum_normalized_speed=0.9,
+            maximum_combustion_temperature_rise_c=600,
             initial_conditions=PathSimInitialConditions(
-                normalized_speed=1.15, effective_fuel=1
+                normalized_speed=0.9, effective_fuel=1
             ),
         )
     )
@@ -119,13 +121,13 @@ def test_guard_latches_across_releases_and_reset_clears():
     assert not plant.get_diagnostics().saturations
 
 
-def test_first_order_numerical_overshoot_is_separate_from_input_saturation():
-    plant = FirstOrderEngineModel.running_at_idle()
-    plant.step(ActuatorCommand(1.2, fuel_enabled=False), AMBIENT, 2.0)
+def test_input_saturation_does_not_count_as_integrator_clipping():
+    plant = PathSimGreyBoxEngineModel.running_at_idle()
+    plant.step(ActuatorCommand(1.2), AMBIENT, 0.01)
     assert "command_clamp" in dict(plant.get_diagnostics().saturations)
-    assert "speed_floor" in dict(plant.get_diagnostics().numerical_guards)
-    plant.reset()
     assert not plant.get_diagnostics().numerical_guards
+    plant.reset()
+    assert not plant.get_diagnostics().saturations
 
 
 def test_cold_state_outside_model_domain_rejected():
@@ -134,15 +136,25 @@ def test_cold_state_outside_model_domain_rejected():
 
 
 def test_unpowered_nonlinear_spool_decay_matches_separated_ode():
-    # dn/dt = -a*n - b*n**2. The substitution u=1/n gives a linear equation.
-    n0, a, b = 0.6, 0.04, 0.55
-    model = PathSimGreyBoxEngineModel(
-        PathSimGreyBoxConfig(
-            initial_conditions=PathSimInitialConditions(normalized_speed=n0)
-        )
+    # Independent quadrature of dt/dn for the unpowered nonlinear spool.
+    n0 = 0.6
+    config = PathSimGreyBoxConfig(
+        initial_conditions=PathSimInitialConditions(normalized_speed=n0)
     )
+    model = PathSimGreyBoxEngineModel(config)
     for _ in range(100):
         model.step(ActuatorCommand(0, fuel_enabled=False), AMBIENT, 0.01)
-    expected = a * n0 / ((a + b * n0) * math.exp(a) - b * n0)
-    assert model.state.rotor_speed_rpm == pytest.approx(128000 * expected, rel=1e-10)
+    end = model.state.rotor_speed_rpm / config.maximum_speed_rpm
+    width = (n0 - end) / 10000
+    elapsed = 0.0
+    for i in range(10000):
+        n = end + (i + 0.5) * width
+        load = (
+            config.compressor_load_gain_per_s * n * n
+            + config.friction_load_gain_per_s
+            * n
+            / (n + config.friction_knee_speed_ratio)
+        )
+        elapsed += width * config.normalized_inertia / load
+    assert elapsed == pytest.approx(1.0, abs=1e-8)
     assert not model.get_diagnostics().numerical_guards

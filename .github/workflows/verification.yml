@@ -26,11 +26,16 @@ jobs:
           python -m simulation.campaigns validate standard
           python -m simulation.campaigns run smoke --repeat 2 --output "$RUNNER_TEMP/campaigns"
           python -m simulation.campaigns inspect "$RUNNER_TEMP"/campaigns/*_smoke_*
+      - name: Run and inspect the integrated JetCat and plant checks
+        run: |
+          python -m simulation.campaigns run standard --output "$RUNNER_TEMP/campaigns"
+          python -m simulation.campaigns inspect "$RUNNER_TEMP"/campaigns/*_standard_*
+          python -m simulation.campaigns run pathsim --output "$RUNNER_TEMP/campaigns"
       - name: Preserve regression results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reference-sil
+          name: jetcat-sil
           path: artifacts/junit.xml
           retention-days: 7
 
@@ -42,10 +47,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-sil
       - run: python -m pytest -q -m experimental --junitxml=artifacts/junit-development.xml
-      - run: python -m simulation.campaigns run pathsim --output "$RUNNER_TEMP/campaigns"
-      - name: Nonlinear integrated assessment
+      - name: Report the partial ambient assessment
         if: always()
-        run: python -m simulation.campaigns run system-pathsim --output "$RUNNER_TEMP/campaigns"
+        run: |
+          status=0
+          python -m simulation.campaigns run ambient --output "$RUNNER_TEMP/campaigns" || status=$?
+          test "$status" = 3
+          python -m simulation.campaigns inspect "$RUNNER_TEMP"/campaigns/*_ambient_*
       - if: always()
         uses: actions/upload-artifact@v4
         with:

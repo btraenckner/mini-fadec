@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from simulation.configuration.profiles import REFERENCE_ENGINE_PROFILE_ID
+from simulation.configuration.profiles import JETCAT_P1000_PRO_PROFILE_ID
 from simulation.plants.types import PlantModelKind
 from simulation.scenarios.library import get_scenario
 from simulation.scenarios.runner import ScenarioRunner
@@ -12,7 +12,10 @@ from simulation.verification.test_cases import fadec_test_case_catalog
 
 def trace(*runs):
     return build_trace(
-        runs, REFERENCE_ENGINE_PROFILE_ID, PlantModelKind.FIRST_ORDER, ("TC-START-001",)
+        runs,
+        JETCAT_P1000_PRO_PROFILE_ID,
+        PlantModelKind.PATHSIM_GREYBOX_V1,
+        ("TC-START-001",),
     )
 
 
@@ -30,16 +33,12 @@ def test_unexecuted_controlled_trace_and_model_gaps():
 
 def test_exclusion_uses_controlled_backend_and_rationale():
     case = fadec_test_case_catalog().test_cases[0]
-    limited = replace(
-        case,
-        applicable_plant_models=(PlantModelKind.FIRST_ORDER,),
-        applicability_notes="First-order reference only",
-    )
-    assert exclusion(
-        limited, REFERENCE_ENGINE_PROFILE_ID, PlantModelKind.PATHSIM_GREYBOX_V1
+    limited = replace(case, applicability_notes="JetCat SIL only")
+    assert "JetCat SIL only" in exclusion(
+        limited, "unknown", PlantModelKind.PATHSIM_GREYBOX_V1
     )
     assert not exclusion(
-        limited, REFERENCE_ENGINE_PROFILE_ID, PlantModelKind.FIRST_ORDER
+        limited, JETCAT_P1000_PRO_PROFILE_ID, PlantModelKind.PATHSIM_GREYBOX_V1
     )
 
 

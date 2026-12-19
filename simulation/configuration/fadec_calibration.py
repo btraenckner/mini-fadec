@@ -57,10 +57,10 @@ class FuelProtectionCalibration:
 class FadecCalibration:
     """Versioned control-software values targeted to one engine definition."""
 
-    calibration_id: str = "mini-fadec-reference-calibration"
-    display_name: str = "Mini-FADEC reference calibration"
-    calibration_version: str = "1.0.0"
-    target_engine_id: str = "mini-fadec-reference-engine"
+    calibration_id: str
+    display_name: str
+    calibration_version: str
+    target_engine_id: str
     speed_schedule: LinearThrottleToSpeedScheduler = field(
         default_factory=LinearThrottleToSpeedScheduler
     )

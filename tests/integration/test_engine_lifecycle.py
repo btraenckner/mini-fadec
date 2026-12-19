@@ -68,11 +68,7 @@ def test_complete_engine_lifecycle() -> None:
             egt_limiter_activated = (
                 egt_limiter_activated or snapshot.egt_limiter_active
             )
-            if (
-                idle_speed_rpm is not None
-                and maximum_running_speed_rpm > idle_speed_rpm + 10_000.0
-                and egt_limiter_activated
-            ):
+            if idle_speed_rpm is not None and maximum_running_speed_rpm > 60_000.0:
                 shutdown_requested = True
 
         if snapshot.operating_state is EngineOperatingState.SHUTDOWN:
@@ -97,7 +93,7 @@ def test_complete_engine_lifecycle() -> None:
     assert startup_completion_time_s < 10.0
     assert idle_speed_rpm is not None
     assert maximum_running_speed_rpm > idle_speed_rpm + 10_000.0
-    assert egt_limiter_activated
+    assert not egt_limiter_activated
     assert shutdown_fuel_commands
     assert all(fuel_command == 0.0 for fuel_command in shutdown_fuel_commands)
     assert coordinator.snapshot.rotor_speed_rpm <= 500.0

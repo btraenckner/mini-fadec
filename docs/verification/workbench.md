@@ -40,8 +40,8 @@ override the campaign location. The live recorder follows the base directory ind
    seed and timing. **View test** opens the procedure. **Investigate** follows
    an available recording into **Evidence**.
 3. Choose **Engine model · historical** for the six original EMR statements.
-   These have no verification verdict. The implemented startup and shutdown
-   sequence supersedes `EMR-006`. Switch back to **Control software** to
+   These have no verification verdict. The JetCat speed range supersedes
+   `EMR-001` and the start and shutdown sequence supersedes `EMR-006`. Switch back to **Control software** to
    resume evidence review.
 
 ## Build a custom campaign
@@ -55,23 +55,23 @@ override the campaign location. The live recorder follows the base directory ind
    **Plan 2 tests**. Review the selected IDs and execution table. Shared
    scenarios run once per seed and repetition. Other tests may also be
    covered when all their scenarios are present.
-3. Set the engine profile, plant, timing, seeds and repetitions in **Test
-   campaigns**. Use **Save JSON** to reuse a validated selection later with
+3. Check the JetCat profile and PathSim plant, then set timing, seeds
+   and repetitions in **Test campaigns**. Use **Save JSON** to reuse a validated selection later with
    **Load JSON**. The file dialogs default to `plans` under the local data
    directory. The saved plan leaves the output path to the receiving workbench. **Run campaign** starts the selected procedures. For the two
    startup tests, expect two executions at seed 0 with one repetition.
 
 ## Try a verification run
 
-1. Choose **Test campaigns**. Select **smoke**, the reference profile,
-   `first_order`, scenario timing, seed `0` and one repetition. The plan
+1. Choose **Test campaigns**. Select **smoke** with the fixed JetCat
+   model, scenario timing, seed `0` and one repetition. The plan
    lists hot-start cutoff and hung-start timeout. For a repeatability check,
    change repetitions to two. Press Enter to validate edited seed lists.
 2. Select **Run campaign**. Check progress and the execution column. Browse
    another workspace while it runs. The live controls stay locked until
    the campaign finishes. **Cancel** asks for confirmation, stops the
    runner cooperatively and leaves a package with partial evidence.
-3. Choose **View results**. A normal reference smoke run passes both
+3. Choose **View results**. A normal JetCat smoke run passes both
    procedures. The rest of the baseline remains unrun. **Evidence** shows
    run verdicts separately from execution state. Select a check to see
    its measured value, limits, margin and diagnostic. Use **Report**,
@@ -100,20 +100,20 @@ controls where the desktop writes campaigns, including plans loaded with
 **Load JSON**. Set it in **Settings** or pass `--root`. A command-line
 `--campaign` uses the campaign output unless `--root` is supplied.
 
-## Follow a failure
+## Investigate a transient
 
 1. In **Test cases**, search for `TC-SPD-002`, read its procedure and
-   select **Plan selected test**. Choose `pathsim_greybox_v1`, the reference
-   profile, scenario timing and seed `0`. Run it or open a saved
-   `system-pathsim` package.
+   select **Plan selected test**. Use scenario timing and seed `0`. Run
+   the selection or open a saved `standard` package.
 2. In **Requirements**, find `FADEC-SPD-003`. **View test** returns to the
    linked procedure. **Investigate** selects the recorded execution and
-   evaluator in **Evidence**. The seed-zero nonlinear run in the
-   [integrated assessment](integrated_findings.md) shows roughly 7.029%
-   overshoot against 3%. The negative margin belongs to that configuration.
+   evaluator in **Evidence**. The [integrated assessment](integrated_findings.md)
+   measured 0.677% overshoot against 3%. To reproduce the comparison below,
+   open an older JetCat package first and investigate the same requirement.
+   The original JetCat run measured 18.667%.
 3. Choose **Investigate** again. **Signal analysis** selects the validated
    speed, highlights the evaluation window, and shows the overshoot limit
-   and recorded violation. Switch to **Recorded events** and double-click
+   and any recorded violation. Switch to **Recorded events** and double-click
    an event to zoom around its timestamp. Double-click a check to focus its
    corresponding signal when available.
 4. Choose **Pin reference** and open the same scenario in a `standard`
@@ -128,7 +128,7 @@ controls where the desktop writes campaigns, including plans loaded with
    `<root>/plots/`. It includes the full recording, independently of zoom.
    The console gives the path.
 
-![Recorded overshoot in the nonlinear and reference runs](images/recorded-comparison.png)
+![JetCat overshoot before and after the Phase 2 changes](images/recorded-comparison.png)
 
 **Load recording** accepts a single run directory with metadata and CSV
 files, including manual recordings. It reads the files directly. Use
@@ -140,8 +140,8 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
 ## Exercise live controls
 
 - The main launcher opens a paused operator session. With the engine OFF
-  and recording stopped, choose **Engine setup** in manual mode to select a
-  profile, plant and scheduler. Changes create a fresh runtime. This
+  and recording stopped, choose **Engine setup** in manual mode to inspect the
+  fixed JetCat model and change timing. A scheduler change creates a fresh runtime. This
   session is independent of the next campaign and its evidence.
 - Enter a run name and select **Record**, then **Start**. After **IDLE**,
   try 70% throttle. **Pause** freezes advancement and **Resume** continues.
@@ -197,16 +197,18 @@ for dependency details and automated test commands.
 ## Inspect from the command line
 
 The existing single-run tools take a run directory containing `metadata.json`.
-After executing `standard` and `system-pathsim`, select the throttle-step
-procedure from each report. In the built-in plans with one seed and one
-repetition, this is `run-0002`. Check the scenario ID when using other plans.
+To compare two noise seeds, execute `standard` twice as shown below. In each
+single-seed run the throttle step is `run-0002`. Seed 1 alone produces
+sensitivity data with incomplete coverage because the reference seed is absent.
 
 ```bash
 data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
-standard=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
-nonlinear=$(ls -dt "$data"/campaigns/*_system-pathsim_* | head -n 1)
+python -m simulation.campaigns run standard --seed 0 --output "$data/seed0"
+python -m simulation.campaigns run standard --seed 1 --output "$data/seed1"
+standard=$(ls -dt "$data"/seed0/*_standard_* | head -n 1)
+comparison=$(ls -dt "$data"/seed1/*_standard_* | head -n 1)
 a=$(echo "$standard"/runs/run-0002/*)
-b=$(echo "$nonlinear"/runs/run-0002/*)
+b=$(echo "$comparison"/runs/run-0002/*)
 mkdir -p "$data/plots"
 python -m simulation.tools.inspect_run "$b"
 python -m simulation.tools.plot_run "$a" "$b" --list --events

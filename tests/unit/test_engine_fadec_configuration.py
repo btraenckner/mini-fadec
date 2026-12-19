@@ -8,8 +8,7 @@ import pytest
 from simulation.application.factory import create_application
 from simulation.configuration import (
     ConfigurationCompatibilityError,
-    reference_engine_definition,
-    reference_fadec_calibration,
+    jetcat_p1000_pro_profile,
     validate_engine_fadec_compatibility,
 )
 from simulation.controllers.speed_controller import (
@@ -21,11 +20,9 @@ from simulation.sensors.sensor_model import (
 )
 
 
-def test_reference_engine_and_calibration_are_compatible_and_serializable() -> (
-    None
-):
-    engine_definition = reference_engine_definition()
-    fadec_calibration = reference_fadec_calibration()
+def test_jetcat_engine_and_calibration_are_compatible_and_serializable() -> None:
+    engine_definition = jetcat_p1000_pro_profile().engine_definition
+    fadec_calibration = jetcat_p1000_pro_profile().fadec_calibration
 
     validate_engine_fadec_compatibility(
         engine_definition,
@@ -36,7 +33,7 @@ def test_reference_engine_and_calibration_are_compatible_and_serializable() -> (
     calibration_snapshot = fadec_calibration.to_dict()
     json.dumps(engine_snapshot)
     json.dumps(calibration_snapshot)
-    assert engine_snapshot["plant"]["model"] == "first_order"  # type: ignore[index]
+    assert engine_snapshot["plant"]["model"] == "pathsim_greybox_v1"  # type: ignore[index]
     assert calibration_snapshot["target_engine_id"] == (
         engine_definition.engine_id
     )
@@ -44,13 +41,13 @@ def test_reference_engine_and_calibration_are_compatible_and_serializable() -> (
 
 def test_compatibility_rejects_calibration_for_a_different_engine() -> None:
     calibration = replace(
-        reference_fadec_calibration(),
+        jetcat_p1000_pro_profile().fadec_calibration,
         target_engine_id="other-engine",
     )
 
     with pytest.raises(ConfigurationCompatibilityError) as error:
         validate_engine_fadec_compatibility(
-            reference_engine_definition(),
+            jetcat_p1000_pro_profile().engine_definition,
             calibration,
         )
 
@@ -59,16 +56,16 @@ def test_compatibility_rejects_calibration_for_a_different_engine() -> None:
 
 def test_compatibility_rejects_schedule_above_engine_envelope() -> None:
     calibration = replace(
-        reference_fadec_calibration(),
+        jetcat_p1000_pro_profile().fadec_calibration,
         speed_schedule=LinearThrottleToSpeedScheduler(
-            idle_speed_rpm=39_000.0,
-            maximum_speed_rpm=130_000.0,
+            idle_speed_rpm=19_000.0,
+            maximum_speed_rpm=65_000.0,
         ),
     )
 
     with pytest.raises(ConfigurationCompatibilityError) as error:
         validate_engine_fadec_compatibility(
-            reference_engine_definition(),
+            jetcat_p1000_pro_profile().engine_definition,
             calibration,
         )
 
@@ -78,21 +75,19 @@ def test_compatibility_rejects_schedule_above_engine_envelope() -> None:
 
 
 def test_compatibility_rejects_sensor_range_below_protection_threshold() -> None:
-    engine_definition = reference_engine_definition()
+    engine_definition = jetcat_p1000_pro_profile().engine_definition
     engine_definition = replace(
         engine_definition,
         sensors=replace(
             engine_definition.sensors,
-            rotor_speed=RotorSpeedSensorConfiguration(
-                maximum_value_rpm=130_000.0
-            ),
+            rotor_speed=RotorSpeedSensorConfiguration(maximum_value_rpm=65_000.0),
         ),
     )
 
     with pytest.raises(ConfigurationCompatibilityError) as error:
         validate_engine_fadec_compatibility(
             engine_definition,
-            reference_fadec_calibration(),
+            jetcat_p1000_pro_profile().fadec_calibration,
         )
 
     issue_codes = {issue.code for issue in error.value.issues}
@@ -102,17 +97,17 @@ def test_compatibility_rejects_sensor_range_below_protection_threshold() -> None
 
 def test_application_composes_runtime_from_explicit_profiles() -> None:
     engine_definition = replace(
-        reference_engine_definition(),
+        jetcat_p1000_pro_profile().engine_definition,
         engine_id="test-engine",
         sensors=replace(
-            reference_engine_definition().sensors,
+            jetcat_p1000_pro_profile().engine_definition.sensors,
             rotor_speed=RotorSpeedSensorConfiguration(
                 noise_standard_deviation_rpm=0.0,
             ),
         ),
     )
     calibration = replace(
-        reference_fadec_calibration(),
+        jetcat_p1000_pro_profile().fadec_calibration,
         target_engine_id="test-engine",
         calibration_id="test-calibration",
     )
@@ -158,16 +153,27 @@ def test_plant_switch_preserves_engine_identity_and_fadec_calibration() -> None:
 def test_application_rejects_engine_definition_and_plant_override() -> None:
     with pytest.raises(ValueError, match="either engine_definition"):
         create_application(
-            engine_definition=reference_engine_definition(),
-            plant_config=reference_engine_definition().plant,
+            engine_definition=jetcat_p1000_pro_profile().engine_definition,
+            plant_config=jetcat_p1000_pro_profile().engine_definition.plant,
         )
 
 
 def test_application_rejects_incompatible_profiles_before_startup() -> None:
     calibration = replace(
-        reference_fadec_calibration(),
+        jetcat_p1000_pro_profile().fadec_calibration,
         target_engine_id="other-engine",
     )
 
     with pytest.raises(ConfigurationCompatibilityError, match="target_engine"):
         create_application(fadec_calibration=calibration)
+
+
+@pytest.mark.parametrize(
+    "name", ["idle_speed_rpm", "maximum_thrust_n", "idle_fuel_flow_ml_min"]
+)
+def test_profile_metadata_cannot_silently_disagree_with_the_plant(name):
+    profile = jetcat_p1000_pro_profile()
+    engine = profile.engine_definition
+    hardware = replace(engine.hardware, **{name: getattr(engine.hardware, name) + 1})
+    with pytest.raises(ConfigurationCompatibilityError, match="plant_anchor"):
+        create_application(engine_definition=replace(engine, hardware=hardware))

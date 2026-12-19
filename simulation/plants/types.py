@@ -7,7 +7,6 @@ from enum import Enum
 class PlantModelKind(Enum):
     """Stable engine-plant identifiers used by configuration and artifacts."""
 
-    FIRST_ORDER = "first_order"
     PATHSIM_GREYBOX_V1 = "pathsim_greybox_v1"
 
 

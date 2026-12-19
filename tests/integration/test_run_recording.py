@@ -11,6 +11,7 @@ from simulation.protection.types import ProtectionLimiter
 from simulation.sensors.fault_injection import (
     DriftSensorFault,
     DropoutSensorFault,
+    ForcedValueSensorFault,
     SensorChannel,
 )
 from simulation.sensors.sensor_model import (
@@ -99,6 +100,7 @@ def _record_complete_lifecycle(base_directory: Path) -> tuple[
     service.add_marker("large throttle step")
     service.set_throttle(1.0)
     limiter_observed = False
+    thermal_stimulus = False
     egt_limit_observed = False
     for _ in range(1_500):
         snapshot = service.step()
@@ -106,6 +108,13 @@ def _record_complete_lifecycle(base_directory: Path) -> tuple[
             ProtectionLimiter.ACCELERATION
             in snapshot.constraining_protection_limiters
         )
+        # A normal JetCat step stays below 700 C. Drive EGT independently
+        # to exercise recording of both limiter events in the same run.
+        if not thermal_stimulus and snapshot.rotor_speed_rpm > 55_000.0:
+            service.inject_sensor_fault(
+                SensorChannel.EXHAUST_TEMPERATURE, ForcedValueSensorFault(715.0)
+            )
+            thermal_stimulus = True
         egt_limit_observed = egt_limit_observed or snapshot.egt_limiter_active
         if (
             snapshot.operating_state is EngineOperatingState.RUNNING
@@ -117,6 +126,7 @@ def _record_complete_lifecycle(base_directory: Path) -> tuple[
     else:
         raise AssertionError("expected protection activity was not observed")
 
+    service.clear_sensor_fault(SensorChannel.EXHAUST_TEMPERATURE)
     service.request_shutdown()
     for _ in range(2_000):
         snapshot = service.step()

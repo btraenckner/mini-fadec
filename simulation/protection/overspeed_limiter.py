@@ -10,7 +10,7 @@ from simulation.protection.types import OverspeedLimitResult
 class OverspeedLimiterParameters:
     """Grey-box assumptions derived from maximum normal operating speed."""
 
-    maximum_normal_speed_rpm: float = 128_000.0
+    maximum_normal_speed_rpm: float = 61_500.0
     soft_overspeed_ratio: float = 1.03
     hard_overspeed_ratio: float = 1.08
     minimum_fuel_limit: float = 0.0
