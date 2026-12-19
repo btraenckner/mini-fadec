@@ -1,12 +1,22 @@
 """Run desktop tests without a display and never touch personal preferences."""
 
 import os
+from tempfile import TemporaryDirectory
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("PYTEST_QT_API", "pyside6")
 os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
+
+
+def pytest_configure(config):
+    # Set this before collection imports the built-in campaign definitions.
+    data = TemporaryDirectory(prefix="mini-fadec-tests-")
+    env = pytest.MonkeyPatch()
+    env.setenv("MINI_FADEC_DATA_DIR", data.name)
+    config.add_cleanup(data.cleanup)
+    config.add_cleanup(env.undo)
 
 
 @pytest.fixture

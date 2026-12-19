@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from simulation.application.workbench_model import WorkbenchModel
 from simulation.campaigns.config import CAMPAIGNS
+from simulation.paths import data_root
 from simulation.ui.shell import NAVIGATION, VerificationWorkbench
 
 
@@ -107,7 +108,7 @@ def main():
     parser.add_argument(
         "--compare", type=Path, help="The corresponding standard package"
     )
-    parser.add_argument("--output", type=Path, default=Path("artifacts/ui/after"))
+    parser.add_argument("--output", type=Path, default=data_root() / "ui" / "after")
     args = parser.parse_args()
     app = QApplication.instance() or QApplication(["Mini-FADEC capture"])
     model = WorkbenchModel(args.package.parent, CAMPAIGNS["standard"])

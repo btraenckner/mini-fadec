@@ -168,12 +168,14 @@ def display(value):
 
 
 class Rows(QAbstractTableModel):
-    """A read-only projection of backend records. Sorting retains source IDs."""
+    """Read-only backend records with optional check state keyed by stable IDs."""
 
-    def __init__(self, columns, mono, parent):
+    def __init__(self, columns, mono, parent, check_key=""):
         super().__init__(parent)
         self.columns = columns
         self.rows = []
+        self.check_key = check_key
+        self.checked: set[str] = set()
         self.technical = set(mono)
         self.fixed = font(True, T.small)
         self.labels = font(False, T.small, True)
@@ -188,10 +190,37 @@ class Rows(QAbstractTableModel):
         if role == Qt.DisplayRole and orientation == Qt.Horizontal:
             return self.columns[section][1]
 
+    def flags(self, index):
+        flags = super().flags(index)
+        if self.check_key and index.isValid() and index.column() == 0:
+            flags |= Qt.ItemIsUserCheckable
+        return flags
+
+    def setData(self, index, value, role=Qt.EditRole):
+        if role != Qt.CheckStateRole or not self.flags(index) & Qt.ItemIsUserCheckable:
+            return False
+        key = self.rows[index.row()][self.check_key]
+        if Qt.CheckState(value) == Qt.Checked:
+            self.checked.add(key)
+        else:
+            self.checked.discard(key)
+        self.dataChanged.emit(index, index, [role])
+        return True
+
+    def check_only(self, keys):
+        self.checked = set(keys)
+        if self.rows:
+            self.dataChanged.emit(
+                self.index(0, 0), self.index(len(self.rows) - 1, 0), [Qt.CheckStateRole]
+            )
+
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
             return None
         field = self.columns[index.column()][0]
+        if role == Qt.CheckStateRole and self.check_key and index.column() == 0:
+            key = self.rows[index.row()][self.check_key]
+            return Qt.Checked if key in self.checked else Qt.Unchecked
         v = self.rows[index.row()].get(field)
         key = v if isinstance(v, str) and v in STATUS else None
         if role == Qt.DisplayRole:
@@ -223,6 +252,8 @@ class Rows(QAbstractTableModel):
     def replace(self, rows):
         self.beginResetModel()
         self.rows = list(rows)
+        if self.check_key:
+            self.checked.intersection_update(row[self.check_key] for row in self.rows)
         self.endResetModel()
 
 
@@ -231,8 +262,14 @@ class Filter(QSortFilterProxyModel):
     value = ""
 
     def filterAcceptsRow(self, index, parent):
-        if self.value and self.sourceModel().rows[index].get(self.column) != self.value:
+        row = self.sourceModel().rows[index]
+        if self.value and row.get(self.column) != self.value:
             return False
+        if (
+            row.get("_search")
+            and self.filterRegularExpression().match(row["_search"]).hasMatch()
+        ):
+            return True
         return super().filterAcceptsRow(index, parent)
 
 
@@ -241,12 +278,19 @@ class Table(QWidget):
     activated = Signal(object)
 
     def __init__(
-        self, columns, *, mono=(), search="", filter_key="", empty="No records yet"
+        self,
+        columns,
+        *,
+        mono=(),
+        search="",
+        filter_key="",
+        empty="No records yet",
+        check_key="",
     ):
         super().__init__()
         self.empty_message = empty
         box = layout(self)
-        self.model = Rows(columns, mono, self)
+        self.model = Rows(columns, mono, self, check_key)
         self.proxy = Filter(self)
         self.proxy.setSourceModel(self.model)
         self.proxy.setFilterKeyColumn(-1)
@@ -257,7 +301,11 @@ class Table(QWidget):
         self.view.setModel(self.proxy)
         self.view.setAccessibleName(search or columns[0][1])
         self.view.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.view.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.view.setSelectionMode(
+            QAbstractItemView.ExtendedSelection
+            if check_key
+            else QAbstractItemView.SingleSelection
+        )
         self.view.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.view.setShowGrid(False)
         self.view.setWordWrap(False)

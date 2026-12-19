@@ -1,5 +1,6 @@
 """Presentation state for browsing a plan and immutable recorded evidence."""
 
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -10,20 +11,21 @@ from simulation.campaigns.config import CAMPAIGNS, Campaign, Plan, validate
 from simulation.campaigns.evidence import inspect_package, read_object
 from simulation.campaigns.manager import CampaignResult, Progress, run_campaign
 from simulation.configuration.profiles import get_engine_profile, list_engine_profiles
+from simulation.paths import data_root
 from simulation.plants.factory import create_engine_plant, plant_selection_for
 from simulation.plants.types import PlantModelKind
 from simulation.tools.analysis import Recording, load_recording
+from simulation.verification.baseline import fadec_control_requirements_baseline
+from simulation.verification.test_cases import fadec_test_case_catalog
 from simulation.verification.trace import build_trace
 
 
 class WorkbenchModel:
     """One local worker for synchronous campaign services. UI polls on its own thread."""
 
-    def __init__(
-        self, root: Path = Path("artifacts/campaigns"), campaign: Campaign | None = None
-    ):
-        self.root = root
-        self.campaign = replace(campaign or CAMPAIGNS["smoke"], output=str(root))
+    def __init__(self, root: Path | None = None, campaign: Campaign | None = None):
+        self.root = root if root is not None else data_root() / "campaigns"
+        self.campaign = replace(campaign or CAMPAIGNS["smoke"], output=str(self.root))
         self.directory: Path | None = None
         self.summary: dict | None = None
         self.run_index = 0
@@ -99,16 +101,69 @@ class WorkbenchModel:
             raise ValueError(f"Unknown control {field}")
 
     def select_test(self, test_id: str) -> None:
-        case = next(t for t in self.trace["tests"] if t["test"] == test_id)
+        self.select_tests((test_id,))
+
+    def select_tests(self, test_ids: tuple[str, ...], name: str = "") -> None:
+        """Resolve the requested IDs as a single plan via the campaign validator."""
+        if not test_ids:
+            raise ValueError("Select at least one test case")
+        catalog = fadec_test_case_catalog()
+        cases = [catalog.test_case(key) for key in test_ids]
+        single = len(cases) == 1
+        key = name.strip() or (test_ids[0] if single else "custom")
+        if key in CAMPAIGNS:
+            raise ValueError("Choose a campaign ID different from a built-in preset")
         self.configure(
             replace(
                 self.campaign,
-                campaign_id=test_id,
-                description=case["title"],
+                campaign_id=key,
+                description=cases[0].title
+                if single
+                else f"Custom selection of {len(cases)} tests",
                 scenario_groups=(),
-                test_cases=(test_id,),
+                test_cases=test_ids,
             )
         )
+
+    def requirement_catalogue(self) -> tuple[dict, list[dict]]:
+        """Join statements to outcomes using the package's own baseline when loaded."""
+        baseline = (
+            read_object(self.directory / "baseline.json")
+            if self.directory
+            else fadec_control_requirements_baseline().to_dict()
+        )
+        definitions = {d["requirement_id"]: d for d in baseline["requirements"]}
+        rows = []
+        for outcome in self.trace["requirements"]:
+            definition = definitions[outcome["requirement"]]
+            row = {
+                **definition,
+                **outcome,
+                "test": ", ".join(outcome["tests"]),
+                "scope": "Yes" if outcome["selected"] else "—",
+            }
+            row["_search"] = " ".join(str(value) for value in row.values())
+            rows.append(row)
+        return baseline, rows
+
+    @staticmethod
+    def historical_requirements() -> list[dict]:
+        """Read the project's original EMR statements without assigning outcomes."""
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "docs/requirements/engine_model_requirements.md"
+        )
+        parts = re.split(
+            r"^(EMR-\d{3}):\s*", source.read_text(encoding="utf-8"), flags=re.M
+        )
+        return [
+            dict(
+                requirement=key,
+                title=" ".join(body.replace("-\n", "-").split()),
+                historical=True,
+            )
+            for key, body in zip(parts[1::2], parts[2::2], strict=True)
+        ]
 
     def model_information(self) -> dict:
         if self.directory:

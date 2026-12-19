@@ -36,7 +36,9 @@ python -m simulation.application.workbench
 ```
 
 Use a virtual environment with one Qt binding. The wheels bring the Qt
-runtime. A graphical session and the host platform's display libraries
+runtime. The Linux CI action installs EGL, OpenGL, xkbcommon, Fontconfig
+and DejaVu fonts, then starts a Qt application with the offscreen platform
+before running tests. A graphical session and the host platform's display libraries
 are needed for desktop use. For an offline install, first stage the
 matching wheels on a connected machine using the same Python, operating
 system and CPU. Then transfer the wheel directory.
@@ -59,8 +61,9 @@ python -m pip install --no-index --find-links wheels -r requirements-dev.txt -c 
   controls use a 32-pixel target and tables use 34-pixel rows. Qt handles
   device scaling. Labels and icons accompany verdict colors.
 - `widgets.py` assembles native layouts and controls. `Rows` projects
-  backend fields into a read-only `QAbstractTableModel`. A sort/filter
-  proxy maps selections to original records. Display precision is separate
+  backend fields into a `QAbstractTableModel`. Test checkboxes store stable
+  catalogue IDs independently of read-only evidence. A sort/filter proxy
+  maps selections to original records. Display precision is separate
   from copied values. Selected row details, tooltips, scrollbars and
   splitters keep long identifiers accessible.
 - `charts.py` owns PyQtGraph axes, legends, inspection cursors, event
@@ -104,7 +107,8 @@ widget participates in a scheduler release or decides a verdict.
 ```bash
 QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg python -m pytest -q \
   tests/ui tests/unit/test_live_dashboard.py tests/unit/test_workbench.py
-QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg python -m pytest -q --junitxml=artifacts/ui/tests.xml
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg python -m pytest -q --junitxml="$data/reports/tests.xml"
 ruff check .
 ```
 
@@ -114,8 +118,9 @@ failures. Inspect each package before selecting it. Run the following in
 the project root with the virtual environment active.
 
 ```bash
-nonlinear=$(ls -dt artifacts/campaigns/*_system-pathsim_* | head -n 1)
-reference=$(ls -dt artifacts/campaigns/*_standard_* | head -n 1)
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+nonlinear=$(ls -dt "$data"/campaigns/*_system-pathsim_* | head -n 1)
+reference=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
 QT_QPA_PLATFORM=offscreen PYTHONPATH=. python tests/ui/capture.py "$nonlinear" --compare "$reference"
 ```
 
@@ -123,10 +128,10 @@ The capture script uses temporary settings, starts the reference simulation,
 commands throttle after idle, pauses it and visits every page. It follows
 `FADEC-SPD-003` into its recorded overshoot trace, opens the live tabs and
 optionally compares the other plant. Full windows are written under
-`artifacts/ui/after/{1366x768,1920x1080}/`. The script replaces those
-captures unless given a different `--output` directory. The baseline
-captures under `artifacts/ui/before/` belong to the previous implementation.
-These are local QA outputs and stay out of version control.
+`$data/ui/after/{1366x768,1920x1080}/`. The script replaces those
+captures unless given a different `--output` directory. These are local QA
+outputs and stay out of version control. The pytest session uses a temporary
+data directory for implicit output and removes it when the session ends.
 
 ## Verification scope and limitations
 

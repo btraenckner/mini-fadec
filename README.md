@@ -37,11 +37,17 @@ python -m simulation.campaigns validate standard
 python -m simulation.campaigns run standard
 ```
 
-The final output line gives a new evidence directory. To inspect the newest
-standard package and launch the graphical environment on a desktop, use
+The last line gives the evidence directory. By default, data stays outside
+the checkout in `~/Mini-FADEC Data/`. Set `MINI_FADEC_DATA_DIR` before
+launch to change the base directory. Campaign packages go in `campaigns/`,
+individual recordings in `runs/` and example plots in `plots/examples/`.
+Existing packages can be opened in place with **Open package**.
+
+To inspect the newest standard package and open it on a desktop, run
 
 ```bash
-package=$(ls -dt artifacts/campaigns/*_standard_* | head -n 1)
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+package=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
 python -m simulation.campaigns inspect "$package"
 python -m simulation.campaigns report "$package"
 python -m simulation.application.workbench --open "$package"
@@ -70,11 +76,17 @@ The smoke plan runs two procedures. Open **Evidence → Investigate** to see
 the recorded samples, evaluation windows and event log. **Open package**
 loads an existing campaign without running it again.
 
-To try the engine independently, choose **Live simulation → Start**. Wait
-for **IDLE**, move **Throttle** and watch the linked speed, temperature,
-fuel and thrust plots. Use **Record** before the exercise and **Stop rec →
-Inspect** afterwards. Pause the live session and finish any recording
-before running a campaign.
+- **Requirements** lets you search statements, acceptance criteria, tests
+  and evaluator IDs. Select a row to inspect evidence or follow a linked test.
+- **Test cases** lets you check several tests across filters. Enter an
+  optional campaign ID, choose **Plan 2 tests** for a pair, review the
+  scenarios and select **Run campaign**. **Save JSON** preserves the plan.
+- **Live simulation → Engine setup** selects the profile, plant and scheduler
+  while the engine is OFF in manual mode with recording stopped. Use **Record**
+  and **Start**, then adjust **Throttle** after **IDLE**. **Sensor faults**
+  lets you inject RPM and EGT failures and simulate a fuel delivery loss.
+  Use **Stop rec → Inspect** to review samples. Pause the live session and
+  finish recording before starting a campaign.
 
 See the [desktop guide](docs/verification/workbench.md) for fault injection,
 navigation, comparisons and shortcuts. The [desktop architecture](docs/architecture/desktop.md)
@@ -91,8 +103,9 @@ python -m simulation.examples.live_engine_dashboard
 
 The full suite includes experimental sensitivity and development scenarios.
 CI uses `-m "not experimental"` for the reference gate, runs a repeated
-headless smoke campaign and retains the JUnit and campaign artifacts. Manual
-workflow dispatch adds a separate development job. The dependency constraints
+headless smoke campaign and keeps only JUnit XML for seven days. The runner
+discards temporary campaign data. Manual workflow dispatch adds a separate
+development job. The dependency constraints
 capture a tested Python 3.10 environment. Refresh them from a clean environment
 after dependency review and rerun both model checks and reference regression.
 

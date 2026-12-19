@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFileDialog, QWidget
 
+from simulation.paths import data_root
 from simulation.ui.design import ROLES, T
 from simulation.ui.theme import font
 from simulation.ui.widgets import label, layout
@@ -193,8 +194,17 @@ class Charts(QWidget):
             self.plots[0].autoRange()
 
     def export(self, notify):
+        directory = data_root() / "plots"
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            notify(str(exc), True)
+            return
         filename, _ = QFileDialog.getSaveFileName(
-            self, "Export visible plots", "signals.png", "PNG image (*.png)"
+            self,
+            "Export visible plots",
+            str(directory / "signals.png"),
+            "PNG image (*.png)",
         )
         if not filename:
             return

@@ -1,6 +1,9 @@
 """Configuration editing and progress views for the existing campaign service."""
 
-from dataclasses import replace
+import json
+from dataclasses import asdict, replace
+
+from PySide6.QtCore import QIODevice, QSaveFile
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -12,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from simulation.campaigns.config import CAMPAIGNS, load_campaign
 from simulation.configuration.profiles import list_engine_profiles
+from simulation.paths import data_root
 from simulation.plants.types import PlantModelKind
 from simulation.scheduling.presets import list_scheduler_presets
 from simulation.ui.widgets import (
@@ -34,6 +38,7 @@ class Campaigns(Page):
         self.shell = shell
         self.model = shell.model
         self.file = button("Load JSON", self.from_file, "file-code-outline")
+        self.save = button("Save JSON", self.save_plan, "content-save-outline")
         self.review = button(
             "View results", lambda: shell.go("Evidence"), "file-document-outline"
         )
@@ -46,6 +51,7 @@ class Campaigns(Page):
             "Run the validated plan in an isolated worker",
         )
         self.top.addWidget(self.file)
+        self.top.addWidget(self.save)
         self.top.addWidget(self.review)
         self.top.addWidget(self.cancel)
         self.top.addWidget(self.run)
@@ -122,12 +128,13 @@ class Campaigns(Page):
     def unvalidated(self):
         self.valid = False
         self.run.setEnabled(False)
+        self.save.setEnabled(False)
         self.validation.setText("Press Enter to validate the seed list.")
         prop(self.validation, "tone", "warn")
 
     def from_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select campaign", "", "Campaign (*.json)"
+            self, "Select campaign", str(data_root() / "plans"), "Campaign (*.json)"
         )
         if path:
             try:
@@ -135,11 +142,40 @@ class Campaigns(Page):
             except (KeyError, ValueError, OSError, TypeError) as exc:
                 self.shell.note(str(exc), True)
 
+    def save_plan(self):
+        campaign = self.model.campaign
+        default = data_root() / "plans" / f"{campaign.campaign_id}.json"
+        try:
+            default.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.shell.note(str(exc), True)
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save campaign", str(default), "Campaign (*.json)"
+        )
+        if not path:
+            return
+        data = asdict(campaign)
+        data.pop("output")  # Reuse the receiving workbench's evidence directory.
+        payload = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+        file = QSaveFile(path)
+        if (
+            not file.open(QIODevice.WriteOnly)
+            or file.write(payload) != len(payload)
+            or not file.commit()
+        ):
+            self.shell.note(file.errorString(), True)
+            return
+        self.shell.note(f"Campaign saved to {path}")
+
     def select_case(self, case):
+        self.select_cases((case,))
+
+    def select_cases(self, cases, name=""):
         if self.model.busy:
             return
         try:
-            self.model.select_test(case)
+            self.model.select_tests(cases, name)
             self.form(self.model.campaign)
             self.shell.go("Test campaigns")
         except (ValueError, RuntimeError, KeyError) as exc:
@@ -150,7 +186,7 @@ class Campaigns(Page):
 
         validate(c)
         key = c.campaign_id
-        if key in self.options and c != self.options[key]:
+        if key in CAMPAIGNS and c != CAMPAIGNS[key]:
             key += "  ·  custom"
         if key not in self.options:
             self.preset.addItem(key, key)
@@ -202,6 +238,7 @@ class Campaigns(Page):
             prop(self.validation, "tone", "bad")
             prop(self.seeds, "invalid", "seed" in str(exc) or "int()" in str(exc))
             self.run.setEnabled(False)
+            self.save.setEnabled(False)
             self.runs.replace([])
             self.description.setText("Plan requires correction")
             state(self.status, "NOT_RUN")
@@ -216,6 +253,7 @@ class Campaigns(Page):
         busy = m.busy
         self.controls.setEnabled(not busy)
         self.file.setEnabled(not busy)
+        self.save.setEnabled(not busy and self.valid)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(m.status != "CANCELLING")
         self.run.setVisible(not busy)
@@ -227,9 +265,12 @@ class Campaigns(Page):
             return
         self.run.setEnabled(not busy)
         plan = m.plan
-        self.validation.setText(
-            f"{plan.campaign.description}    ·    {plan.campaign.software_configuration}    ·    {len(plan.tests)} formal tests"
-        )
+        selection = ", ".join(plan.campaign.test_cases)
+        text = f"{plan.campaign.description}    ·    {plan.campaign.software_configuration}    ·    {len(plan.tests)} tests covered"
+        if selection:
+            text += f"\nSelected   /   {selection}"
+        self.validation.setText(text)
+        self.validation.setToolTip("Covered tests   /   " + ", ".join(plan.tests))
         prop(self.validation, "tone", "")
         completed = {p.run.execution_id: p.run for p in m.completed}
         current = m.progress

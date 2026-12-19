@@ -2,7 +2,8 @@
 
 from html import escape
 
-from PySide6.QtWidgets import QTextBrowser
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLineEdit, QTextBrowser
 
 from simulation.campaigns.evidence import read_object
 from simulation.ui.design import T
@@ -142,6 +143,19 @@ class Cases(Page):
         )
         self.top.addWidget(self.trace)
         self.top.addWidget(self.plan)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Campaign ID (optional)")
+        self.name.setAccessibleName("Custom campaign ID")
+        self.name.setToolTip(
+            "Start with a letter or digit. Use letters, digits, underscores or hyphens."
+        )
+        self.name.setMaxLength(80)
+        self.selection = label("", "secondary")
+        self.visible = button("Check visible", self.check_visible)
+        self.clear = button("Clear selection", self.clear_selection)
+        self.body.addLayout(
+            row((self.name, 2), self.visible, self.clear, (self.selection, 3))
+        )
         self.tests = Table(
             [
                 ("test", "Test ID", 142),
@@ -151,6 +165,7 @@ class Cases(Page):
                 ("scenario_ids", "Scenarios", 230),
             ],
             mono=("test", "scenario_ids"),
+            check_key="test",
             search="Search tests, objectives and scenarios",
             filter_key="verdict",
         )
@@ -159,6 +174,8 @@ class Cases(Page):
             "Controlled test procedure and acceptance criteria"
         )
         self.details.document().setDocumentMargin(T.inset)
+        self.tests.model.dataChanged.connect(self.update_selection)
+        self.tests.view.selectionModel().selectionChanged.connect(self.update_selection)
         self.tests.changed.connect(self.show_details)
         self.tests.activated.connect(lambda _: self.links())
         self.body.addWidget(split([self.tests, self.details], [655, 415]), 1)
@@ -179,14 +196,47 @@ class Cases(Page):
             else fadec_test_case_catalog().to_dict()
         )
         lookup = {c["test_case_id"]: c for c in catalog["test_cases"]}
-        self.tests.replace(
-            [{**lookup.get(t["test"], {}), **t} for t in m.trace["tests"]]
+        rows = [{**lookup.get(t["test"], {}), **t} for t in m.trace["tests"]]
+        for case in rows:
+            case["_search"] = " ".join(str(value) for value in case.values())
+        self.tests.replace(rows)
+        self.update_selection()
+
+    def selected_ids(self):
+        # A checked set persists when the visible rows change. With no checks
+        # the native row selection also supports Shift and Cmd/Ctrl selection.
+        keys = self.tests.model.checked or {
+            index.data(Qt.UserRole)
+            for index in self.tests.view.selectionModel().selectedRows()
+        }
+        return tuple(t["test"] for t in self.tests.model.rows if t["test"] in keys)
+
+    def check_visible(self):
+        proxy = self.tests.proxy
+        keys = {proxy.index(i, 0).data(Qt.UserRole) for i in range(proxy.rowCount())}
+        self.tests.model.check_only(self.tests.model.checked | keys)
+
+    def clear_selection(self):
+        self.tests.view.clearSelection()
+        self.tests.model.check_only(())
+
+    def update_selection(self, *_):
+        ids = self.selected_ids()
+        n = len(ids)
+        checked = bool(self.tests.model.checked)
+        self.selection.setText(
+            f"{n} checked across filters"
+            if checked
+            else f"{n} selected   ·   Check tests to keep them across filters"
         )
+        self.selection.setToolTip(", ".join(ids))
+        self.clear.setEnabled(bool(ids))
+        self.visible.setEnabled(self.tests.proxy.rowCount() > 0)
+        self.plan.setEnabled(bool(ids) and not self.shell.model.busy)
+        self.plan.setText(f"Plan {n} tests" if n > 1 else "Plan selected test")
 
     def show_details(self, t):
-        self.plan.setEnabled(
-            bool(t and not self.shell.model.busy and t.get("scenario_ids"))
-        )
+        self.update_selection()
         self.trace.setEnabled(bool(t))
         if not t:
             self.details.clear()
@@ -212,44 +262,72 @@ class Cases(Page):
         t = self.tests.current()
         if t:
             self.shell.go("Traceability")
-            self.shell.trace.requirements.choose("test", t["test"])
+            trace = self.shell.trace
+            trace.source.setCurrentIndex(0)
+            trace.requirements.filter.setCurrentIndex(0)
+            trace.requirements.query.setText(t["test"])
 
     def select(self):
-        self.shell.campaigns.select_case(self.tests.current()["test"])
+        self.shell.campaigns.select_cases(self.selected_ids(), self.name.text())
 
 
 class Trace(Page):
     def __init__(self, shell):
-        super().__init__("Requirements and traceability")
+        super().__init__("Requirements")
         self.shell = shell
+        self.source = combo(
+            "Requirement source",
+            [("Control software", "control"), ("Engine model · historical", "history")],
+        )
+        self.source.setMinimumWidth(T.sidebar + T.control * 2)
+        self.top.addWidget(self.source)
         self.case = button("View test", self.view_test, "clipboard-list-outline")
         self.inspect = button("Investigate", self.investigate, "chart-line", "primary")
         self.top.addWidget(self.case)
         self.top.addWidget(self.inspect)
         self.requirements = Table(
             [
-                ("requirement", "Requirement", 190),
-                ("verdict", "Verdict", 177),
-                ("test", "Test case", 155),
+                ("requirement", "Requirement", 168),
+                ("verdict", "Verdict", 165),
+                ("title", "Objective", 260),
                 ("criticality", "Class", 124),
                 ("scope", "In scope", 98),
-                ("title", "Objective", 295),
+                ("test", "Test case", 155),
             ],
             mono=("requirement", "test"),
-            search="Find requirement, case, class or objective",
+            search="Find a requirement, statement, test or evaluator",
             filter_key="verdict",
         )
-        self.criteria = label("", "secondary", True)
+        self.details = QTextBrowser()
+        self.details.setAccessibleName("Requirement details")
+        self.details.document().setDocumentMargin(T.inset)
         self.links = Table(
             [
                 ("execution_id", "Run", 103),
                 ("scenario", "Scenario", 173),
-                ("evidence_status", "Evidence", 176),
-                ("evaluator", "Evaluator", 312),
-                ("measured", "Measured", 110),
-                ("margin", "Margin", 92),
+                ("evidence_status", "Evidence", 157),
+                ("evaluator", "Evaluator", 295),
+                ("measured", "Measured", 104),
+                ("margin", "Margin", 90),
+                ("lower", "Lower", 90),
+                ("upper", "Upper", 90),
+                ("tolerance", "Tolerance", 100),
+                ("test", "Test", 150),
+                ("execution", "Execution", 130),
+                ("profile", "Engine", 215),
+                ("plant", "Plant", 190),
+                ("scheduler", "Timing", 190),
+                ("seed", "Seed", 75),
+                ("repetition", "Repeat", 85),
             ],
-            mono=("scenario", "execution_id", "evaluator", "measured", "margin"),
+            mono=(
+                "scenario",
+                "execution_id",
+                "evaluator",
+                "measured",
+                "margin",
+                "test",
+            ),
             empty="No matching evidence links.",
         )
         self.requirements.changed.connect(self.describe)
@@ -257,25 +335,42 @@ class Trace(Page):
         self.links.changed.connect(self.show_link)
         self.links.activated.connect(lambda _: self.investigate())
         self.requirements.activated.connect(lambda _: self.investigate())
-        lower, box = panel("Acceptance and evidence")
-        box.addWidget(self.criteria)
+        self.lower, box = panel("Acceptance and evidence")
         box.addWidget(self.links, 1)
         box.addWidget(self.diagnostic)
-        self.body.addWidget(split([self.requirements, lower], [380, 238], True), 1)
+        upper = split([self.requirements, self.details], [620, 460])
+        self.body.addWidget(split([upper, self.lower], [405, 210], True), 1)
+        self.source.currentIndexChanged.connect(self.change_source)
+
+    @property
+    def historical(self):
+        return self.source.currentData() == "history"
+
+    def change_source(self):
+        self.requirements.query.clear()
+        self.requirements.filter.setCurrentIndex(0)
+        self.update_data()
+        self.shell.update_header()
 
     def update_data(self):
-        self.requirements.replace(
-            [
-                dict(
-                    r, test=", ".join(r["tests"]), scope="Yes" if r["selected"] else "—"
-                )
-                for r in self.shell.model.trace["requirements"]
-            ]
-        )
+        history = self.historical
+        self.lower.setVisible(not history)
+        self.requirements.filter.setVisible(not history)
+        for column in (1, 3, 4, 5):
+            self.requirements.view.setColumnHidden(column, history)
+        if history:
+            try:
+                rows = self.shell.model.historical_requirements()
+            except OSError as exc:
+                rows = []
+                self.shell.note(f"Cannot read the historical requirements. {exc}", True)
+        else:
+            self.baseline, rows = self.shell.model.requirement_catalogue()
+        self.requirements.replace(rows)
 
     def show_link(self, r):
         self.inspect.setEnabled(bool(r.get("evidence")))
-        self.diagnostic.setText(r.get("message", ""))
+        self.diagnostic.setText(r.get("message") or r.get("gap", ""))
         self.diagnostic.setVisible(bool(self.diagnostic.text()))
 
     def describe(self, r):
@@ -287,17 +382,58 @@ class Trace(Page):
             if link["requirement"] == r.get("requirement")
         ]
         rows.sort(key=lambda v: v["evidence_status"] not in ("FAIL", "ERROR"))
-        self.criteria.setText(
-            (
-                f"{r['method']}   /   {rows[0]['acceptance']}   {r['gap']}"
-                if rows
-                else ""
-            )
-        )
         self.links.replace(rows)
+        if not r:
+            self.details.clear()
+            return
+        if r.get("historical"):
+            note = (
+                "Superseded by the implemented start and shutdown model."
+                if r["requirement"] == "EMR-006"
+                else "Original engine-model requirement."
+            )
+            self.details.setHtml(
+                f"<b>{escape(r['requirement'])}   ·   Historical reference</b>"
+                f"<p>{escape(r['title'])}</p><p>{note}</p>"
+                "<p>Outside the control-software acceptance baseline. No verdict is assigned.</p>"
+                "<p>Source   /   engine_model_requirements.md</p>"
+            )
+            return
+        baseline = self.baseline
+        text = (
+            f"<b>{escape(r['requirement'])} &nbsp; / &nbsp; {escape(r['title'])}</b>"
+            f"<p>{escape(baseline['baseline_id'])} &nbsp; {escape(baseline['version'])}"
+            f" &nbsp; · &nbsp; {escape(baseline['status'])}</p>"
+            f"<p>{escape(r['criticality'])} &nbsp; · &nbsp; {escape(r['category'])}"
+            f" &nbsp; · &nbsp; {escape(r['verification_method'])}</p>"
+        )
+        fields = [
+            ("Statement", "statement"),
+            ("Acceptance criteria", "acceptance_criteria"),
+            ("Rationale", "rationale"),
+            ("Verdict", "verdict"),
+            ("Evidence gap", "gap"),
+            ("Coverage", "coverage"),
+            ("In scope", "selected"),
+            ("Implemented", "implemented"),
+            ("Executed", "executed"),
+            ("Planned tests", "planned_test_case_ids"),
+            ("Scenarios", "scenario_ids"),
+            ("Evaluators", "executable_requirement_ids"),
+            ("Applicability", "applicability"),
+            ("Source", "source"),
+        ]
+        for title, field in fields:
+            value = r[field]
+            if isinstance(value, bool):
+                value = "Yes" if value else "No"
+            text += f"<p><b>{title}</b><br>{escape(display(value))}</p>"
+        self.details.setHtml(text)
 
     def view_test(self):
-        case = self.requirements.current()["tests"][0]
+        case = (
+            self.links.current().get("test") or self.requirements.current()["tests"][0]
+        )
         self.shell.go("Test cases")
         self.shell.cases.tests.choose("test", case)
 

@@ -16,8 +16,50 @@ python -m simulation.examples.live_engine_dashboard
 The first command after activation opens **Overview** with a smoke plan.
 `--campaign` accepts [built-in names and JSON plans](campaigns.md) and opens
 **Test campaigns**. The live example starts in **Live simulation** with
-the simulation clock advancing and the engine OFF. Closing that launcher
-saves its final window under `<root>/live/` with a unique filename.
+the simulation clock advancing and the engine OFF. Use **Export** to save
+a plot. Closing the dashboard no longer takes an automatic screenshot.
+
+## Local data
+
+The default base is `~/Mini-FADEC Data`. Set `MINI_FADEC_DATA_DIR` before
+launch to choose another location. Campaigns use the `campaigns` subdirectory.
+Individual scenarios and manual recordings use `runs`. Existing packages can
+be opened from any directory. Move a whole package together to preserve the
+relative file paths and checksums. **Settings → Evidence root** and `--root`
+override the campaign location. The live recorder follows the base directory independently.
+
+## Analyse a requirement
+
+1. Open **Requirements**. **Control software** lists all 26 baseline entries,
+   including those outside the current plan. Search by ID, statement, rationale,
+   acceptance criterion, linked test or evaluator. Combine search with the
+   verdict filter. Select a row to read the details pane and scroll for the
+   complete coverage, evidence gap, applicability and source.
+2. With a package open, the inspector reads its own `baseline.json`. The lower
+   table shows scenario and evaluator links. Scroll across for limits, margin,
+   seed and timing. **View test** opens the procedure. **Investigate** follows
+   an available recording into **Evidence**.
+3. Choose **Engine model · historical** for the six original EMR statements.
+   These have no verification verdict. The implemented startup and shutdown
+   sequence supersedes `EMR-006`. Switch back to **Control software** to
+   resume evidence review.
+
+## Build a custom campaign
+
+1. In **Test cases**, check `TC-START-001`, then search for and check
+   `TC-START-002`. Checks persist across filters and take precedence over
+   highlighted rows. **Check visible** adds the filtered list. **Clear selection**
+   clears the set. With no checks, use a single row, Shift or Ctrl/Cmd selection.
+2. Optionally enter a unique campaign ID such as `start-checks`. Use letters,
+   digits, underscores or hyphens, beginning with a letter or digit. Choose
+   **Plan 2 tests**. Review the selected IDs and execution table. Shared
+   scenarios run once per seed and repetition. Other tests may also be
+   covered when all their scenarios are present.
+3. Set the engine profile, plant, timing, seeds and repetitions in **Test
+   campaigns**. Use **Save JSON** to reuse a validated selection later with
+   **Load JSON**. The file dialogs default to `plans` under the local data
+   directory. The saved plan leaves the output path to the receiving workbench. **Run campaign** starts the selected procedures. For the two
+   startup tests, expect two executions at seed 0 with one repetition.
 
 ## Try a verification run
 
@@ -44,7 +86,8 @@ saves its final window under `<root>/live/` with a unique filename.
 For the latest smoke package under the default root, use
 
 ```bash
-package=$(ls -dt artifacts/campaigns/*_smoke_* | head -n 1)
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+package=$(ls -dt "$data"/campaigns/*_smoke_* | head -n 1)
 python -m simulation.application.workbench --open "$package"
 ```
 
@@ -63,7 +106,7 @@ controls where the desktop writes campaigns, including plans loaded with
    select **Plan selected test**. Choose `pathsim_greybox_v1`, the reference
    profile, scenario timing and seed `0`. Run it or open a saved
    `system-pathsim` package.
-2. In **Traceability**, find `FADEC-SPD-003`. **View test** returns to the
+2. In **Requirements**, find `FADEC-SPD-003`. **View test** returns to the
    linked procedure. **Investigate** selects the recorded execution and
    evaluator in **Evidence**. The seed-zero nonlinear run in the
    [integrated assessment](integrated_findings.md) shows roughly 7.029%
@@ -97,7 +140,7 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
 ## Exercise live controls
 
 - The main launcher opens a paused operator session. With the engine OFF
-  and recording stopped, choose **Setup** in manual mode to select a
+  and recording stopped, choose **Engine setup** in manual mode to select a
   profile, plant and scheduler. Changes create a fresh runtime. This
   session is independent of the next campaign and its evidence.
 - Enter a run name and select **Record**, then **Start**. After **IDLE**,
@@ -107,15 +150,23 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
   speed, requested and applied fuel, and protection signals. A dash means
   unavailable. **Export** saves the visible live charts through a file
   dialog.
-- In **Faults**, choose EGT and **Dropout**, then **Inject / replace**.
-  Observe health, validated signal and cutoff events while time advances.
-  **Clear channel** starts validator recovery. Clearing a simulated fault
-  does not reset a latched engine fault. **Reset** follows the existing
-  reset interlocks. **Shutdown** requests normal shutdown.
+- In **Sensor faults**, select rotor speed or EGT. Choose **Bias**, **Stuck**,
+  **Dropout**, **Forced value**, **Noise** or **Drift**. Set a value if needed
+  and click **Inject / replace**. Each channel holds one fault. While paused,
+  the panel shows the configured fault immediately. **Step** advances one
+  simulation step. **Resume** continues normal sampling. Watch sensor health
+  and the measured and validated traces.
+- **Clear channel** and **Clear both** start sensor recovery. **Simulate fuel
+  loss** is a separate actuator fault with its own **Restore fuel delivery**
+  control. **Fault** requests an engine fault. Clearing an injection leaves
+  latched engine faults in place. **Reset** follows the existing reset
+  interlocks. **Shutdown** requests normal shutdown.
+- During manual recording, enter an event description and choose **Add marker**
+  to record the current simulation time in the event stream.
 - **Timing** lists task counters and release ticks. **Details** exposes
   snapshot values, held flags, limiter reasons, numerical guards and
   available PathSim diagnostics. Use **Console** for recent events and
-  errors. **Stop rec** finalizes the manual files under `artifacts/runs/`
+  errors. **Stop rec** finalizes the manual files under `~/Mini-FADEC Data/runs/`
   by default. **Inspect** sends the recording to signal analysis.
 - Select **Scenario runner**, choose a procedure and click **Run scenario**.
   The procedure owns commands and recording. **Cancel** keeps partial
@@ -151,17 +202,19 @@ procedure from each report. In the built-in plans with one seed and one
 repetition, this is `run-0002`. Check the scenario ID when using other plans.
 
 ```bash
-standard=$(ls -dt artifacts/campaigns/*_standard_* | head -n 1)
-nonlinear=$(ls -dt artifacts/campaigns/*_system-pathsim_* | head -n 1)
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+standard=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
+nonlinear=$(ls -dt "$data"/campaigns/*_system-pathsim_* | head -n 1)
 a=$(echo "$standard"/runs/run-0002/*)
 b=$(echo "$nonlinear"/runs/run-0002/*)
+mkdir -p "$data/plots"
 python -m simulation.tools.inspect_run "$b"
 python -m simulation.tools.plot_run "$a" "$b" --list --events
 python -m simulation.tools.plot_run "$a" "$b" \
   --signals validated_rotor_speed_rpm rotor_acceleration_rpm_per_s \
-  --align-event THROTTLE_CHANGED --output comparison.png
+  --align-event THROTTLE_CHANGED --output "$data/plots/comparison.png"
 python -m simulation.tools.plot_run "$b" --signals validated_rotor_speed_rpm \
-  --requirement REQ-TRANSIENT-OVERSHOOT --output overshoot.png
+  --requirement REQ-TRANSIENT-OVERSHOOT --output "$data/plots/overshoot.png"
 ```
 
 Use `MPLBACKEND=Agg` for headless export. Supply more run directories before

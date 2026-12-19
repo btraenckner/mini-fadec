@@ -68,7 +68,7 @@ are rejected. Review the resolved plan and manifest before using the results.
 | `scheduler_preset` | `scenario` uses the required preset or `nominal-multirate`. A specific preset must satisfy every selected procedure. Experimental timing is restricted to experimental procedures. |
 | `initial_state`, `ambient_temperature_c`, `ambient_pressure_pa` | Cold `OFF` only. Leave both ambient values null for procedure defaults. Explicit values must match each selected challenge. |
 | `seeds`, `repetitions` | Use unique nonnegative integer seeds and a positive repetition count. Omission of the catalogue reference seed 0 leaves a sensitivity study with incomplete formal coverage. |
-| `output` | Defaults to `artifacts/campaigns`. A UTC timestamp, campaign ID and random suffix identify a fresh directory. |
+| `output` | Defaults to `~/Mini-FADEC Data/campaigns` or `$MINI_FADEC_DATA_DIR/campaigns` when configured. A UTC timestamp, campaign ID and random suffix identify a fresh directory. |
 
 `validate`, `run` and `test` accept `--profile`, `--plant`, `--software`,
 `--scheduler`, `--seed` (repeatable), `--repeat` and `--output` overrides.
@@ -149,12 +149,13 @@ Use the path printed by `run`. These commands choose the latest local standard
 package when several exist.
 
 ```bash
-package=$(ls -dt artifacts/campaigns/*_standard_* | head -n 1)
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+package=$(ls -dt "$data"/campaigns/*_standard_* | head -n 1)
 package=$(cd "$package" && pwd)
 python -m simulation.campaigns inspect "$package"
 python -m simulation.campaigns inspect "$package" --json
 python -m simulation.campaigns report "$package"
-python -m simulation.campaigns run "$package/campaign.json" --output artifacts/replay
+python -m simulation.campaigns run "$package/campaign.json" --output "$data/replay"
 ```
 
 The last command uses current sources. For the recorded implementation,

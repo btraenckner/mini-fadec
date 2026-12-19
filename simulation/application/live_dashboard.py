@@ -32,7 +32,7 @@ class LiveEngineDashboard(VerificationWorkbench):
         self.live.timer.setInterval(max(50, int(refresh_interval_s * 1000)))
         self.live.window_s = history_window_s
         self.go("Live simulation")
-        self.save_result = True
+        self.save_result = result_path is not None
         self.start()
 
     def start(self):
@@ -45,8 +45,9 @@ class LiveEngineDashboard(VerificationWorkbench):
         if not self.grab().save(str(self.result_path), "PNG"):
             raise OSError("Unable to save dashboard view")
 
-    def close(self, *, save_result=True):
-        self.save_result = save_result
+    def close(self, *, save_result=None):
+        if save_result is not None:
+            self.save_result = save_result
         return super().close()
 
     def before_shutdown(self):

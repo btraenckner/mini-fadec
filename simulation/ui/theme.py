@@ -123,6 +123,8 @@ def stylesheet():
       selection-color:{T.text};outline:0;}}
     QTreeView::item,QListView::item {{padding:{u}px;}}
     QTableView {{gridline-color:{T.border};}}
+    QTableView::indicator:unchecked {{border:1px solid {T.muted};border-radius:2px;background:{T.background};}}
+    QTableView::indicator:unchecked:hover {{border-color:{T.accent};background:{T.raised};}}
     QTableView::item {{border-bottom:1px solid {T.border};padding:0 {u}px;}}
     QTableView::item:hover,QTreeView::item:hover,QListView::item:hover {{background:{T.raised};}}
     QTableView::item:selected,QTreeView::item:selected,QListView::item:selected {{background:{T.selected};}}

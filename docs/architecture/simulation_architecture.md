@@ -449,11 +449,12 @@ initial state, configuration, random seed, time step, and operator sequence
 therefore produce equivalent telemetry and event CSV content.
 
 Starting a recording creates a sanitized, unique directory under the
-configurable `artifacts/runs/` base. Existing directories are never
+configurable `~/Mini-FADEC Data/runs/` base. Set `MINI_FADEC_DATA_DIR` to
+choose a different parent directory for runs and campaigns. Existing directories are never
 overwritten:
 
 ```text
-artifacts/runs/2026-07-20_143505_normal_run/
+~/Mini-FADEC Data/runs/2026-07-20_143505_normal_run/
   telemetry.csv
   events.csv
   metadata.json
@@ -478,9 +479,11 @@ The interactive terminal adds `record start [run_name]`, `record stop`,
 `record status`, `mark <text>`, and `runs`. Offline artifacts can be inspected
 with:
 
-```text
-python -m simulation.tools.inspect_run artifacts/runs/<run-directory>
-python -m simulation.tools.plot_run artifacts/runs/<run-directory>
+```bash
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+run="$data/runs/2026-07-20_143505_normal_run"
+python -m simulation.tools.inspect_run "$run"
+python -m simulation.tools.plot_run "$run"
 ```
 
 The inspector uses only the standard library. Plotting uses the project's
@@ -711,7 +714,7 @@ terminal summaries.
 A recorded scenario extends the unique run directory with evaluation artifacts.
 
 ```text
-artifacts/runs/<unique-scenario-run>/
+~/Mini-FADEC Data/runs/<unique-scenario-run>/
   telemetry.csv
   events.csv
   metadata.json

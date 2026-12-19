@@ -47,7 +47,7 @@ python -m simulation.examples.pathsim.02_greybox_open_loop
 python -m simulation.examples.pathsim.03_compare_plant_models
 ```
 
-The plotting examples write to `results/pathsim/`. The comparison intentionally
+The plotting examples write to `~/Mini-FADEC Data/plots/examples/pathsim/` by default. The comparison intentionally
 demonstrates structural differences; the models are not expected to match.
 
 List or run PathSim scenarios with the shared scenario CLI:

@@ -104,7 +104,21 @@ class LivePage(Page):
         self.status = label("STARTING", "heading")
         self.time = label("0.000 s", "readout")
         self.charts = Charts()
+        self.setup_button = button(
+            "Engine setup",
+            lambda: self.tabs.setCurrentIndex(2),
+            "cog-outline",
+            hint="Select an engine profile, plant model and scheduler",
+        )
+        self.faults_button = button(
+            "Sensor faults",
+            lambda: self.tabs.setCurrentIndex(1),
+            "alert-outline",
+            hint="Inject or clear rotor speed and EGT faults in manual mode",
+        )
         for w in [
+            self.setup_button,
+            self.faults_button,
             self.status,
             self.time,
             self.play,
@@ -163,6 +177,10 @@ class LivePage(Page):
             ("Reset", ""),
         ]:
             b = button(title, lambda k=title.lower(): self.send(k), kind=kind)
+            if title == "Fault":
+                b.setToolTip(
+                    "Request an engine fault. Use Sensor faults for RPM or EGT failures."
+                )
             self.engine_buttons.append(b)
         actions.addLayout(row(*self.engine_buttons))
         self.throttle = QSlider(Qt.Horizontal)
@@ -171,7 +189,14 @@ class LivePage(Page):
         self.throttle.setToolTip("Throttle demand, 0 to 100 percent")
         self.demand = label("0 %", "heading")
         self.throttle.valueChanged.connect(self.adjust)
-        actions.addLayout(row(label("Throttle"), (self.throttle, 1), self.demand))
+        self.step = button(
+            "Step",
+            lambda: self.send("step"),
+            hint="Advance one simulation step while paused",
+        )
+        actions.addLayout(
+            row(label("Throttle"), (self.throttle, 1), self.demand, self.step)
+        )
         side.addWidget(self.mode)
         side.addWidget(self.engine)
         self.runner, rbox = panel("Scenario")
@@ -252,6 +277,12 @@ class LivePage(Page):
         self.record = button("Record", self.record_click, "record-circle-outline")
         self.inspect = button("Inspect", self.inspect_run, "chart-line")
         record.addLayout(row((self.run_name, 1), self.record, self.inspect))
+        self.marker = QLineEdit()
+        self.marker.setPlaceholderText("Event description")
+        self.marker.setAccessibleName("Recording marker")
+        self.add_marker = button("Add marker", self.mark)
+        self.marker.returnPressed.connect(self.mark)
+        record.addLayout(row((self.marker, 1), self.add_marker))
         side.addWidget(self.record_panel)
         self.notice = label("", "secondary", True)
         self.notice.hide()
@@ -355,10 +386,23 @@ class LivePage(Page):
             "Inject / replace", lambda: self.fault("inject"), kind="danger"
         )
         self.clear = button("Clear channel", lambda: self.fault("clear"))
-        self.clear_all = button("Clear all", lambda: self.fault("clear_all"))
+        self.clear_all = button(
+            "Clear both",
+            lambda: self.fault("clear_all"),
+            hint="Clear both sensor faults",
+        )
         box.addLayout(row(self.inject, self.clear, self.clear_all))
         self.current_fault = label("", "mono", True)
+        self.current_fault.setAccessibleName("Configured sensor faults")
         box.addWidget(self.current_fault)
+        self.fuel_status = label("", "secondary")
+        self.fuel_fault = button(
+            "Simulate fuel loss",
+            lambda: self.send("fuel", not self.frame.fuel_loss),
+            kind="danger",
+            hint="Toggle physical fuel delivery loss in the simulated plant",
+        )
+        box.addLayout(row((self.fuel_status, 1), self.fuel_fault))
         box.addStretch()
         return w
 
@@ -377,7 +421,7 @@ class LivePage(Page):
         self.config = [self.profile, self.plant, self.scheduler]
         for field, title, name in zip(
             self.config,
-            ("Profile", "Plant", "Timing"),
+            ("Engine profile", "Plant model", "Scheduler"),
             ("profile", "plant", "scheduler"),
         ):
             form.addRow(title, field)
@@ -385,13 +429,8 @@ class LivePage(Page):
                 lambda _, f=field, n=name: self.send(n, f.currentData())
             )
         box.addLayout(form)
-        box.addWidget(
-            label(
-                "Use manual mode while OFF with recording stopped. A change creates a fresh runtime.",
-                "secondary",
-                True,
-            )
-        )
+        self.setup_hint = label("", "secondary", True)
+        box.addWidget(self.setup_hint)
         self.metadata = QPlainTextEdit()
         self.metadata.setReadOnly(True)
         self.metadata.setMinimumHeight(T.control * 6)
@@ -438,6 +477,10 @@ class LivePage(Page):
         self.demand.setText(f"{value} %")
         self.send("throttle", value / 100)
 
+    def mark(self):
+        if self.add_marker.isEnabled() and self.marker.text().strip():
+            self.send("marker", self.marker.text().strip())
+
     def record_click(self):
         if self.frame:
             if self.frame.recording:
@@ -462,6 +505,8 @@ class LivePage(Page):
         self.pending.discard(name)
         if name == "inject":
             prop(self.value, "invalid", not ok)
+        if name == "marker" and ok:
+            self.marker.clear()
         if not ok:
             self.failure(message)
         elif name != "throttle":
@@ -478,14 +523,20 @@ class LivePage(Page):
         ready = bool(f and not self.pending and self.session.isRunning())
         self.engine.setEnabled(ready and manual and not f.progress)
         self.mode.setEnabled(ready and not running and not rec)
-        self.tabs.setTabEnabled(1, bool(manual and f and not f.progress))
-        for action in (self.inject, self.clear, self.clear_all):
+        allow_faults = bool(manual and f and not f.progress)
+        self.tabs.setTabEnabled(1, allow_faults)
+        self.faults_button.setEnabled(allow_faults)
+        self.step.setEnabled(ready and manual and not f.progress and not f.playing)
+        for action in (self.inject, self.clear, self.clear_all, self.fuel_fault):
             action.setEnabled(ready and manual and not f.progress)
         self.run_button.setEnabled(ready and not running and not rec)
         self.scenario.setEnabled(ready and not running)
         self.cancel.setEnabled(ready and running)
         self.record.setEnabled(ready and manual and not f.progress)
         self.run_name.setEnabled(ready and manual and not rec)
+        for field in (self.marker, self.add_marker):
+            field.setVisible(manual and rec)
+            field.setEnabled(ready and manual and rec)
         self.record.setText("Stop rec" if rec else "Record")
         self.record.setToolTip(
             "Stop recording and finalize files" if rec else "Start manual recording"
@@ -505,16 +556,22 @@ class LivePage(Page):
         )
         self.play.setEnabled(ready and (running or manual and not f.progress))
         self.play.setText("Pause" if f and f.playing else "Resume")
-        for field in self.config:
-            field.setEnabled(
-                bool(
-                    ready
-                    and manual
-                    and not rec
-                    and not f.progress
-                    and f.snapshot.operating_state.value == "OFF"
-                )
+        if not manual or (f and f.progress):
+            reason = (
+                "Return to manual control to change the engine or inject sensor faults."
             )
+        elif rec:
+            reason = "Stop recording to change the engine configuration."
+        elif f and f.snapshot.operating_state.value != "OFF":
+            reason = "Shut down the engine or reset a fault. Setup unlocks at OFF."
+        else:
+            reason = ""
+        self.setup_hint.setText(
+            reason
+            or "Changes start a fresh simulation and clear live history and sensor faults."
+        )
+        for field in self.config:
+            field.setEnabled(ready and not reason)
 
     def refresh(self):
         f = self.session.take()
@@ -592,8 +649,16 @@ class LivePage(Page):
             self.sensor_labels["Period", i].setText(
                 f"{getattr(s, ch + '_sensor_sample_period_s') * 1000:g} ms"
             )
+        self.fuel_status.setText(
+            "Fuel loss active" if f.fuel_loss else "Fuel delivery normal"
+        )
+        prop(self.fuel_status, "tone", "bad" if f.fuel_loss else "")
+        self.fuel_fault.setText(
+            "Restore fuel delivery" if f.fuel_loss else "Simulate fuel loss"
+        )
         self.current_fault.setText(
-            f"RPM   {s.rotor_speed_fault}\nEGT   {s.exhaust_temperature_fault}"
+            f"RPM   {f.sensor_faults[0]}\nEGT   {f.sensor_faults[1]}"
+            + ("\nPaused · Step or resume to sample changes." if not f.playing else "")
         )
         self.protection.setText(
             f"Target   {number(s.speed_setpoint_rpm)} rpm\nFuel     {s.requested_fuel_command:.3f} requested  /  {s.allowed_fuel_command:.3f} applied\n"

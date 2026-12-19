@@ -24,6 +24,7 @@ from simulation.sensors.sensor_model import (
     ConfigurableSensorModel,
     SensorModelConfiguration,
 )
+from simulation.paths import example_plot
 from simulation.ui.design import plot_style
 from simulation.validation.sensor_validation import (
     SensorSignalValidator,
@@ -190,7 +191,7 @@ def main() -> None:
     figure.tight_layout()
 
     figure.savefig(
-        "results/04_egt_limited_speed_control.png",
+        example_plot("04_egt_limited_speed_control.png"),
         dpi=150,
     )
 

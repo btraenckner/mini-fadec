@@ -5,6 +5,7 @@ import numpy as np
 
 from simulation.core.types import ActuatorCommand, AmbientConditions
 from simulation.models.engine_model import FirstOrderEngineModel
+from simulation.paths import example_plot
 from simulation.ui.design import plot_style
 
 
@@ -75,7 +76,7 @@ def main() -> None:
     figure.tight_layout()
 
     figure.savefig(
-        "results/02_open_loop_engine_response.png",
+        example_plot("02_open_loop_engine_response.png"),
         dpi=150,
     )
 

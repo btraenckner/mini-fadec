@@ -11,6 +11,7 @@ from PySide6.QtCore import QThread, Signal
 from simulation.application.dashboard_model import DashboardSimulation
 from simulation.scenarios.runner import ScenarioProgress
 from simulation.scheduling.diagnostics import SchedulerDiagnostics
+from simulation.sensors.fault_injection import SensorChannel
 from simulation.telemetry.events import SimulationEvent
 from simulation.telemetry.recorder import RunRecordingSummary
 from simulation.telemetry.snapshot import SimulationSnapshot
@@ -31,6 +32,8 @@ class Frame:
     playing: bool
     model: dict
     profile_info: dict
+    sensor_faults: tuple[str, str]
+    fuel_loss: bool
 
     @property
     def recording_path(self):
@@ -85,8 +88,19 @@ class LiveSession(QThread):
             for field in HISTORY
         }
         rec = sim.service.get_recording_status()
+        snapshot = sim.get_latest_snapshot()
+        # A command may change the injector while the sample clock is paused.
+        # Keep the last actual measurement intact until the next sample.
+        faults = (
+            (snapshot.rotor_speed_fault, snapshot.exhaust_temperature_fault)
+            if sim.scenario_mode_active
+            else (
+                sim.service.describe_sensor_fault(SensorChannel.ROTOR_SPEED),
+                sim.service.describe_sensor_fault(SensorChannel.EXHAUST_TEMPERATURE),
+            )
+        )
         frame = Frame(
-            sim.get_latest_snapshot(),
+            snapshot,
             history,
             sim.get_recent_events()[-200:],
             sim.scenario_progress if sim.scenario_mode_active else None,
@@ -97,6 +111,10 @@ class LiveSession(QThread):
             rec,
             self._playing,
             *self._config,
+            faults,
+            snapshot.fuel_delivery_fault_active
+            if sim.scenario_mode_active
+            else sim.coordinator.fuel_delivery_fault_active,
         )
         with self._lock:
             self._latest = frame
@@ -123,7 +141,7 @@ class LiveSession(QThread):
             sim.return_to_manual_mode()
             self._config = None
             self._playing = False
-        elif sim.scenario_mode_active and name not in ("profile", "plant", "scheduler"):
+        elif sim.scenario_mode_active:
             raise RuntimeError("Return to manual mode before changing the simulation")
         elif name in ("profile", "plant", "scheduler"):
             {
@@ -139,6 +157,15 @@ class LiveSession(QThread):
             return "Recording finalized"
         elif name == "throttle":
             sim.controls.set_throttle(args[0])
+        elif name == "step":
+            if self._playing:
+                raise RuntimeError("Pause before advancing one simulation step")
+            sim.advance(sim.time_step_s)
+        elif name == "marker":
+            sim.service.add_marker(args[0])
+            return "Added marker   /   " + args[0]
+        elif name == "fuel":
+            sim.service.set_fuel_delivery_fault(args[0])
         elif name in ("inject", "clear", "clear_all"):
             channel, mode, value = args
             c = sim.sensor_fault_controls
@@ -150,7 +177,7 @@ class LiveSession(QThread):
                     "inject": c.inject,
                     "clear": c.clear_selected,
                     "clear_all": c.clear_all,
-                }[name](sim.coordinator)
+                }[name](sim.service)
             except ValueError as exc:
                 raise ValueError(f"Invalid fault input: {exc}") from exc
         else:

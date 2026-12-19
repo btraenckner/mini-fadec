@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from simulation.application.dashboard_model import DashboardSimulation
 from simulation.application.workbench_model import WorkbenchModel
 from simulation.campaigns.evidence import inspect_package
+from simulation.paths import data_root
 from simulation.ui.analysis import SignalPage, review_status
 from simulation.ui.design import T
 from simulation.ui.live import LivePage
@@ -89,7 +90,8 @@ class Preferences(Page):
         )
         box.addWidget(
             label(
-                "Campaign packages and exported comparison plots use this directory. The command-line --root option overrides your saved path.",
+                "Campaign packages and exported comparison plots use this directory. The --root option overrides your saved path. "
+                f"Manual recordings and individual scenarios use {data_root() / 'runs'}.",
                 "secondary",
                 True,
             )
@@ -147,7 +149,7 @@ class VerificationWorkbench(QMainWindow):
         apply_theme(QApplication.instance())
         self.settings = settings or QSettings("Mini-FADEC", "Workbench")
         self.model = model or WorkbenchModel(
-            Path(self.settings.value("root", "artifacts/campaigns"))
+            Path(self.settings.value("root", str(data_root() / "campaigns")))
         )
         self.executed = None
         self.io = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recording")
@@ -229,7 +231,7 @@ class VerificationWorkbench(QMainWindow):
                 nav.addWidget(label("   LOCAL   /   SIL", "caption"))
             cb = partial(self.go, name)
             action = button(
-                name,
+                "Requirements" if name == "Traceability" else name,
                 cb,
                 glyph,
                 "nav",
@@ -312,6 +314,9 @@ class VerificationWorkbench(QMainWindow):
                     self.result,
                     "MANUAL" if self.live.mode.currentData() == "manual" else "NOT_RUN",
                 )
+        elif self.stack.currentWidget() == self.trace and self.trace.historical:
+            self.context.setText("HISTORICAL    /    Engine model")
+            state(self.result, "REFERENCE ONLY")
         elif self.stack.currentWidget() == self.analysis and not m.busy:
             record = self.analysis.records[-1] if self.analysis.records else None
             if len(self.analysis.records) == 2:

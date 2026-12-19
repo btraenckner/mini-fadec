@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
+from simulation.paths import data_root
 from simulation.telemetry.events import (
     EVENT_FIELDS,
     SimulationEvent,
@@ -34,7 +35,7 @@ from simulation.telemetry.snapshot import SimulationSnapshot
 class RunRecorderParameters:
     """Filesystem and deterministic telemetry-sampling configuration."""
 
-    base_directory: Path = field(default_factory=lambda: Path("artifacts/runs"))
+    base_directory: Path = field(default_factory=lambda: data_root() / "runs")
     telemetry_sampling_period_s: float = 0.05
     flush_every_rows: int = 20
 

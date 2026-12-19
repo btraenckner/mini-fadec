@@ -15,6 +15,7 @@ from simulation.application.simulation_service import SimulationService
 from simulation.configuration.engine_definition import EngineDefinition, EngineOperatingEnvelope
 from simulation.configuration.fadec_calibration import FadecCalibration
 from simulation.core.types import AmbientConditions
+from simulation.paths import data_root
 from simulation.plants.config import PlantSelectionConfig
 from simulation.plants.factory import plant_selection_for
 from simulation.scenarios.actions import (
@@ -795,7 +796,7 @@ def _default_service_factory(
         None if random_seed_value is None else int(random_seed_value)
     )
     base_directory = Path(
-        str(overrides.get("artifact_base_directory", "artifacts/runs"))
+        str(overrides.get("artifact_base_directory", data_root() / "runs"))
     )
     telemetry_sampling_period_s = float(
         overrides.get("telemetry_sampling_period_s", 0.05)

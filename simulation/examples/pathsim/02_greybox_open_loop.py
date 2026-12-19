@@ -1,13 +1,12 @@
 """Run the PathSim grey-box engine independently from the FADEC."""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 
 from simulation.core.types import AmbientConditions
 from simulation.examples.pathsim._commands import actuator_schedule
 from simulation.plants.factory import create_engine_plant
 from simulation.plants.types import PlantModelKind
+from simulation.paths import example_plot
 from simulation.ui.design import plot_style
 
 
@@ -83,8 +82,7 @@ def main() -> None:
     plot_style(figure)
     figure.tight_layout()
 
-    result_path = Path("results/pathsim/02_greybox_open_loop.png")
-    result_path.parent.mkdir(parents=True, exist_ok=True)
+    result_path = example_plot("pathsim/02_greybox_open_loop.png")
     figure.savefig(result_path, dpi=150)
     print(f"Saved {result_path}")
     plt.show()

@@ -3,7 +3,7 @@
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from simulation.configuration.compatibility import validate_engine_fadec_compatibility
@@ -11,6 +11,7 @@ from simulation.configuration.profiles import (
     REFERENCE_ENGINE_PROFILE_ID,
     get_engine_profile,
 )
+from simulation.paths import data_root
 from simulation.plants.factory import plant_selection_for
 from simulation.plants.types import PlantModelKind
 from simulation.scenarios.definitions import Scenario
@@ -44,7 +45,7 @@ class Campaign:
     ambient_pressure_pa: float | None = None
     seeds: tuple[int, ...] = (0,)
     repetitions: int = 1
-    output: str = "artifacts/campaigns"
+    output: str = field(default_factory=lambda: str(data_root() / "campaigns"))
 
     @classmethod
     def from_dict(cls, data: dict) -> "Campaign":
