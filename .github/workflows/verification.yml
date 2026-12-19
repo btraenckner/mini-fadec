@@ -1,0 +1,54 @@
+name: SIL verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MPLBACKEND: Agg
+  QT_QPA_PLATFORM: offscreen
+  PYTEST_QT_API: pyside6
+  PYTHONHASHSEED: "0"
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sil
+      - run: ruff check .
+      - run: python -m pytest -q -m "not experimental" --junitxml=artifacts/junit.xml
+      - name: Validate the complete plan and repeat the headless smoke campaign
+        run: |
+          python -m simulation.campaigns validate standard
+          python -m simulation.campaigns run smoke --repeat 2 --output "$RUNNER_TEMP/campaigns"
+          python -m simulation.campaigns inspect "$RUNNER_TEMP"/campaigns/*_smoke_*
+      - name: Preserve regression results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-sil
+          path: artifacts/junit.xml
+          retention-days: 7
+
+  development:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sil
+      - run: python -m pytest -q -m experimental --junitxml=artifacts/junit-development.xml
+      - run: python -m simulation.campaigns run pathsim --output "$RUNNER_TEMP/campaigns"
+      - name: Nonlinear integrated assessment
+        if: always()
+        run: python -m simulation.campaigns run system-pathsim --output "$RUNNER_TEMP/campaigns"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: development-sil
+          path: artifacts/junit-development.xml
+          retention-days: 7

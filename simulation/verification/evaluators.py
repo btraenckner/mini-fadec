@@ -7,6 +7,7 @@ from enum import Enum
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.protection.types import ProtectionDiagnosticReason, ProtectionLimiter
 from simulation.scheduling.presets import TASK_PRIORITIES
+from simulation.scenarios.actions import ActionExecutionStatus
 from simulation.sensors.fault_injection import SensorChannel
 from simulation.telemetry.events import EventType
 from simulation.telemetry.snapshot import SimulationSnapshot
@@ -148,6 +149,7 @@ class StateReachedWithinRequirementEvaluator:
 @dataclass(frozen=True)
 class StateSequenceRequirementEvaluator:
     expected_states: tuple[EngineOperatingState, ...]
+    prefix_only: bool = False
 
     def __post_init__(self) -> None:
         if not self.expected_states:
@@ -155,6 +157,8 @@ class StateSequenceRequirementEvaluator:
 
     def evaluate(self, context: EvaluationContext) -> EvaluationOutcome:
         observed = _state_transitions(context.snapshots)
+        if self.prefix_only:
+            observed = observed[:len(self.expected_states)]
         expected = tuple(state.value for state in self.expected_states)
         mismatch_index = next(
             (
@@ -290,6 +294,12 @@ class SignalBandRequirementEvaluator:
         )
         if snapshots is None:
             return _not_evaluated("reference action was not executed")
+        reference = _action_time(context, self.reference_action_id) or 0.0
+        if self.end_offset_s is not None and (
+            not context.snapshots or context.snapshots[-1].simulation_time_s + 1e-12
+            < reference + self.end_offset_s
+        ):
+            return _not_evaluated("Required band window was truncated")
         evaluated: list[tuple[float, float, float, float]] = []
         for snapshot in snapshots:
             value = _snapshot_numeric(snapshot, self.signal)
@@ -297,7 +307,7 @@ class SignalBandRequirementEvaluator:
             if self.target_signal is not None:
                 target = _snapshot_numeric(snapshot, self.target_signal)
             if value is None or target is None:
-                continue
+                return _not_evaluated("Required signal unavailable within window")
             allowed = self.tolerance + abs(target) * (
                 (self.tolerance_percent or 0.0) / 100.0
             )
@@ -362,15 +372,21 @@ class SettlingTimeRequirementEvaluator:
             return _not_evaluated("reference action was not executed")
         deadline = reference_time + self.maximum_settling_time_s
         samples: list[tuple[float, float, float, float]] = []
+        previous_time = None
         for snapshot in context.snapshots:
-            if not reference_time <= snapshot.simulation_time_s <= deadline + context.time_step_s:
+            if not reference_time <= snapshot.simulation_time_s <= deadline + 1e-12:
                 continue
             value = _snapshot_numeric(snapshot, self.signal)
             target = self.target
             if self.target_signal is not None:
                 target = _snapshot_numeric(snapshot, self.target_signal)
             if value is None or target is None:
-                continue
+                return _not_evaluated("Required signal unavailable within window")
+            if previous_time is not None and snapshot.time_step_s > 0 and (
+                snapshot.simulation_time_s - previous_time > snapshot.time_step_s + 1e-12
+            ):
+                return _not_evaluated("Gap in settling evidence")
+            previous_time = snapshot.simulation_time_s
             allowed = self.tolerance + abs(target) * self.tolerance_percent / 100.0
             samples.append((snapshot.simulation_time_s, value, target, allowed))
         if not samples:
@@ -385,11 +401,13 @@ class SettlingTimeRequirementEvaluator:
                 continue
             if band_start is None:
                 band_start = sample[0]
-            if sample[0] - band_start + context.time_step_s >= self.dwell_time_s:
-                settling_time = band_start - reference_time
+            if sample[0] - band_start + 1e-12 >= self.dwell_time_s:
+                settling_time = sample[0] - reference_time
                 settling_sample = sample
                 break
         if settling_time is None or settling_sample is None:
+            if samples[-1][0] + 1e-12 < deadline:
+                return _not_evaluated("Settling window truncated before deadline")
             last = samples[-1]
             return EvaluationOutcome(
                 RequirementStatus.FAIL,
@@ -432,11 +450,16 @@ class OvershootRequirementEvaluator:
     target_signal: NumericSignal | None = NumericSignal.SPEED_SETPOINT_RPM
     evaluation_duration_s: float | None = None
     tolerance_percent: float = 0.0
+    strict: bool = False
 
     def evaluate(self, context: EvaluationContext) -> EvaluationOutcome:
         reference_time = _action_time(context, self.reference_action_id)
         if reference_time is None:
             return _not_evaluated("reference action was not executed")
+        end_time = None if self.evaluation_duration_s is None else reference_time + self.evaluation_duration_s
+        missing = end_time is not None and (
+            not context.snapshots or context.snapshots[-1].simulation_time_s + 1e-12 < end_time
+        )
         samples = []
         for snapshot in context.snapshots:
             if snapshot.simulation_time_s < reference_time:
@@ -452,12 +475,16 @@ class OvershootRequirementEvaluator:
                 target = _snapshot_numeric(snapshot, self.target_signal)
             if value is not None and target is not None and target > 0.0:
                 samples.append((snapshot.simulation_time_s, value, target))
+            else:
+                missing = True
         if not samples:
             return _not_evaluated("overshoot target or signal was unavailable")
-        peak = max(samples, key=lambda item: item[1])
+        peak = max(samples, key=lambda item: item[1] / item[2])
         overshoot = max(0.0, (peak[1] - peak[2]) / peak[2] * 100.0)
         allowed = self.maximum_overshoot_percent + self.tolerance_percent
-        passed = overshoot <= allowed
+        passed = overshoot < allowed if self.strict else overshoot <= allowed
+        if passed and missing:
+            return _not_evaluated("Overshoot window truncated or missing signal")
         return EvaluationOutcome(
             RequirementStatus.PASS if passed else RequirementStatus.FAIL,
             RequirementEvidence(
@@ -469,6 +496,12 @@ class OvershootRequirementEvaluator:
                 evaluation_time_s=peak[0],
                 start_time_s=reference_time,
                 relevant_action_id=self.reference_action_id,
+                end_time_s=end_time,
+                first_violation_time_s=None if passed else next(
+                    time for time, value, target in samples
+                    if ((value-target)/target*100.0 > allowed or
+                        (self.strict and (value-target)/target*100.0 == allowed))
+                ),
                 maximum_violation=max(0.0, overshoot - allowed),
             ),
             f"Peak overshoot was {overshoot:.3f}%",
@@ -502,8 +535,9 @@ class ActuatorInvariantRequirementEvaluator:
         applicable: list[tuple[SimulationSnapshot, bool, str]] = []
         for snapshot in context.snapshots:
             if self.invariant is ActuatorInvariant.FUEL_BOUNDED:
-                valid = -self.tolerance <= snapshot.allowed_fuel_command <= 1.0 + self.tolerance
-                applicable.append((snapshot, valid, f"fuel={snapshot.allowed_fuel_command:.6g}"))
+                values = snapshot.requested_fuel_command, snapshot.allowed_fuel_command
+                valid = all(-self.tolerance <= value <= 1.0 + self.tolerance for value in values)
+                applicable.append((snapshot, valid, f"requested={values[0]:.6g}, applied={values[1]:.6g}"))
             elif self.invariant is ActuatorInvariant.FUEL_ZERO_IN_OFF and snapshot.operating_state is EngineOperatingState.OFF:
                 valid = abs(snapshot.allowed_fuel_command) <= self.tolerance
                 applicable.append((snapshot, valid, f"fuel={snapshot.allowed_fuel_command:.6g}"))
@@ -514,11 +548,7 @@ class ActuatorInvariantRequirementEvaluator:
                 valid = not snapshot.starter_commanded
                 applicable.append((snapshot, valid, f"starter={snapshot.starter_commanded}"))
         if not applicable:
-            return EvaluationOutcome(
-                RequirementStatus.NOT_APPLICABLE,
-                RequirementEvidence(diagnostic_message="no applicable snapshots"),
-                "No snapshots matched the invariant's applicable state",
-            )
+            return _not_evaluated("Required operating state was never observed")
         violation = next((sample for sample in applicable if not sample[1]), None)
         passed = violation is None
         selected = violation or applicable[-1]
@@ -605,7 +635,10 @@ class EventNotObservedRequirementEvaluator:
         if observed.status is RequirementStatus.FAIL:
             return EvaluationOutcome(
                 RequirementStatus.PASS,
-                RequirementEvidence(expected_value=f"no {self.event_type.value}"),
+                RequirementEvidence(
+                    measured_value=0, expected_value=f"no {self.event_type.value}",
+                    relevant_event_type=self.event_type.value,
+                ),
                 f"Event {self.event_type.value} was not observed",
             )
         return EvaluationOutcome(
@@ -850,7 +883,7 @@ class NoTruthFallbackRequirementEvaluator:
         reference_time = _action_time(context, self.reference_action_id)
         if reference_time is None:
             return _not_evaluated("fault action was not executed")
-        unavailable_seen = False
+        unavailable_seen = 0
         for snapshot in context.snapshots:
             if snapshot.simulation_time_s < reference_time:
                 continue
@@ -864,7 +897,7 @@ class NoTruthFallbackRequirementEvaluator:
                 held = snapshot.exhaust_temperature_value_is_held
             if raw is not None:
                 continue
-            unavailable_seen = True
+            unavailable_seen += 1
             if validated is not None and not held:
                 return EvaluationOutcome(
                     RequirementStatus.FAIL,
@@ -883,6 +916,7 @@ class NoTruthFallbackRequirementEvaluator:
         return EvaluationOutcome(
             RequirementStatus.PASS,
             RequirementEvidence(
+                measured_value=unavailable_seen,
                 expected_value="None or explicitly held value",
                 start_time_s=reference_time,
                 relevant_action_id=self.reference_action_id,
@@ -935,6 +969,14 @@ class ResetInterlockRequirementEvaluator:
             ),
             None,
         )
+        if context.stopped_speed_rpm is not None:
+            for action_time, turning in ((turning_time, True), (stopped_time, False)):
+                speed = next((
+                    sample.validated_rotor_speed_rpm for sample in reversed(context.snapshots)
+                    if sample.simulation_time_s <= action_time
+                ), None)
+                if speed is None or (speed > context.stopped_speed_rpm) != turning:
+                    return _not_evaluated("Reset speed precondition missing")
         passed = (
             rejected is not None
             and bool(retained)
@@ -973,7 +1015,7 @@ class HungStartTimeoutRequirementEvaluator:
 
     start_action_id: str
     maximum_start_duration_s: float
-    timing_tolerance_s: float = 0.05
+    timing_tolerance_s: float = 1.0e-9
 
     def evaluate(self, context: EvaluationContext) -> EvaluationOutcome:
         start_time = _action_time(context, self.start_action_id)
@@ -1009,7 +1051,9 @@ class HungStartTimeoutRequirementEvaluator:
                 "Hung-start timeout response was not observed",
                 "HUNG_START_TIMEOUT_NOT_OBSERVED",
             )
-        elapsed = fault.simulation_time_s - start_time
+        # Actuation precedes integration. The snapshot time includes that interval.
+        command_time = fault.scheduler_tick * fault.scheduler_base_tick_s
+        elapsed = command_time - start_time
         idle_seen = any(
             snapshot.operating_state is EngineOperatingState.IDLE
             for snapshot in context.snapshots
@@ -1029,7 +1073,7 @@ class HungStartTimeoutRequirementEvaluator:
                 upper_limit=self.maximum_start_duration_s,
                 tolerance=self.timing_tolerance_s,
                 margin=self.maximum_start_duration_s - elapsed,
-                evaluation_time_s=fault.simulation_time_s,
+                evaluation_time_s=command_time,
                 start_time_s=start_time,
                 elapsed_time_s=elapsed,
                 engine_state=fault.operating_state.value,
@@ -1052,6 +1096,7 @@ class EgtLimitFuelCutoffRequirementEvaluator:
         reference_time = _action_time(context, self.reference_action_id)
         if reference_time is None:
             return _not_evaluated("EGT stimulus action was not executed")
+        deadline = min(self.maximum_response_time_s, context.protection_period_s or self.maximum_response_time_s)
         threshold = next(
             (
                 snapshot
@@ -1060,7 +1105,7 @@ class EgtLimitFuelCutoffRequirementEvaluator:
                 and snapshot.operating_state is EngineOperatingState.IGNITION
                 and snapshot.validated_exhaust_temperature_c is not None
                 and snapshot.validated_exhaust_temperature_c
-                >= snapshot.egt_maximum_temperature_c
+                >= context.envelope.maximum_transient_exhaust_temperature_c
             ),
             None,
         )
@@ -1091,22 +1136,22 @@ class EgtLimitFuelCutoffRequirementEvaluator:
                 RequirementEvidence(
                     measured_value=threshold.validated_exhaust_temperature_c,
                     expected_value=0.0,
-                    upper_limit=self.maximum_response_time_s,
+                    upper_limit=deadline,
                     start_time_s=threshold.simulation_time_s,
                 ),
                 "Zero fuel was not observed after the EGT maximum",
                 "START_EGT_FUEL_CUTOFF_NOT_OBSERVED",
             )
         elapsed = max(0.0, cutoff.simulation_time_s - threshold.simulation_time_s)
-        passed = elapsed <= self.maximum_response_time_s + self.tolerance_s
+        passed = elapsed <= deadline + self.tolerance_s
         return EvaluationOutcome(
             RequirementStatus.PASS if passed else RequirementStatus.FAIL,
             RequirementEvidence(
                 measured_value=cutoff.allowed_fuel_command,
                 expected_value=0.0,
-                upper_limit=self.maximum_response_time_s,
+                upper_limit=deadline,
                 tolerance=self.tolerance_s,
-                margin=self.maximum_response_time_s - elapsed,
+                margin=deadline - elapsed,
                 evaluation_time_s=cutoff.simulation_time_s,
                 start_time_s=threshold.simulation_time_s,
                 elapsed_time_s=elapsed,
@@ -1168,8 +1213,8 @@ class ThrottleScheduleRequirementEvaluator:
         maximum_candidates = [sample[2] for sample in samples if sample[1] == 1.0]
         if not idle_candidates or not maximum_candidates:
             return _not_evaluated("schedule endpoints were not captured")
-        idle_speed = idle_candidates[0]
-        maximum_speed = maximum_candidates[0]
+        idle_speed = context.envelope.idle_speed_rpm
+        maximum_speed = context.envelope.maximum_continuous_speed_rpm
         errors = []
         for requested, accepted, setpoint, time_s in samples:
             clamped = min(max(requested, 0.0), 1.0)
@@ -1287,26 +1332,29 @@ class TrueEgtWithinConfiguredLimitRequirementEvaluator:
             if reference_time is None
             or snapshot.simulation_time_s >= reference_time
         )
-        if not samples:
-            return _not_evaluated("no true-EGT samples were captured")
-        worst = max(
-            samples,
-            key=lambda snapshot: (
-                snapshot.exhaust_temperature_c
-                - snapshot.egt_maximum_temperature_c
-            ),
-        )
-        exceedance = (
-            worst.exhaust_temperature_c
-            - worst.egt_maximum_temperature_c
-        )
+        if not samples or not all(math.isfinite(s.exhaust_temperature_c) for s in samples):
+            return _not_evaluated("Missing or non-finite true-EGT sample")
+        limit = context.envelope.maximum_transient_exhaust_temperature_c
+        worst = max(samples, key=lambda snapshot: snapshot.exhaust_temperature_c)
+        exceedance = worst.exhaust_temperature_c - limit
         passed = exceedance <= self.tolerance_c
+        capped = "temperature_rise_cap" in dict(context.saturations or samples[-1].saturations)
+        if passed and capped:
+            return EvaluationOutcome(
+                RequirementStatus.NOT_EVALUATED,
+                RequirementEvidence(
+                    measured_value=worst.exhaust_temperature_c, upper_limit=limit,
+                    evaluation_time_s=worst.simulation_time_s, start_time_s=reference_time,
+                    relevant_action_id=self.reference_action_id,
+                ),
+                "Assumed temperature rise cap can mask peak EGT", "THERMAL_MODEL_LIMIT",
+            )
         first_violation = next(
             (
                 snapshot.simulation_time_s
                 for snapshot in samples
                 if snapshot.exhaust_temperature_c
-                > snapshot.egt_maximum_temperature_c + self.tolerance_c
+                > limit + self.tolerance_c
             ),
             None,
         )
@@ -1314,7 +1362,7 @@ class TrueEgtWithinConfiguredLimitRequirementEvaluator:
             RequirementStatus.PASS if passed else RequirementStatus.FAIL,
             RequirementEvidence(
                 measured_value=worst.exhaust_temperature_c,
-                upper_limit=worst.egt_maximum_temperature_c,
+                upper_limit=limit,
                 tolerance=self.tolerance_c,
                 margin=-exceedance,
                 evaluation_time_s=worst.simulation_time_s,
@@ -1589,6 +1637,12 @@ class NoMissedSchedulerReleaseRequirementEvaluator:
     def evaluate(self, context: EvaluationContext) -> EvaluationOutcome:
         if not context.snapshots:
             return _not_evaluated("no snapshots were captured")
+        if context.timing is not None and context.timing.first_mismatch:
+            return EvaluationOutcome(
+                RequirementStatus.FAIL,
+                RequirementEvidence(measured_value=context.timing.first_mismatch),
+                "Actual releases differ from the scheduler contract",
+            )
         maximum_missed = max(
             snapshot.scheduler_missed_release_count
             for snapshot in context.snapshots
@@ -1755,6 +1809,20 @@ class DeterministicTaskOrderRequirementEvaluator:
     """Verify every published same-tick task list follows explicit priority."""
 
     def evaluate(self, context: EvaluationContext) -> EvaluationOutcome:
+        if context.timing is not None:
+            if not context.timing.ticks:
+                return _not_evaluated("No completed ticks")
+            mismatch = context.timing.first_mismatch
+            return EvaluationOutcome(
+                RequirementStatus.FAIL if mismatch else RequirementStatus.PASS,
+                RequirementEvidence(
+                    measured_value=mismatch or context.timing.ticks,
+                    expected_value="exact executions in configured priority order on every tick",
+                ),
+                mismatch or f"Verified actual execution on {context.timing.ticks} ticks",
+            )
+        if not context.snapshots:
+            return _not_evaluated("No timing samples")
         violation = next(
             (
                 snapshot
@@ -1960,7 +2028,9 @@ def _action_time(context: EvaluationContext, action_id: str | None) -> float | N
     if action_id is None:
         return None
     result = context.action_results.get(action_id)
-    return None if result is None else result.execution_time_s
+    if not result or result.status is not ActionExecutionStatus.EXECUTED:
+        return None
+    return result.execution_time_s
 
 
 def _state_transitions(snapshots: tuple[SimulationSnapshot, ...]) -> tuple[str, ...]:
@@ -1993,6 +2063,10 @@ def _numeric_samples(
     reference_time = _action_time(context, reference_action_id)
     if reference_action_id is not None and reference_time is None:
         return None
+    if end_time_s is not None and (
+        not context.snapshots or context.snapshots[-1].simulation_time_s + 1e-12 < end_time_s
+    ):
+        return []
     effective_start = max(
         value for value in (start_time_s, reference_time, 0.0) if value is not None
     )
@@ -2003,8 +2077,9 @@ def _numeric_samples(
         if end_time_s is not None and snapshot.simulation_time_s > end_time_s:
             continue
         value = _snapshot_numeric(snapshot, signal)
-        if value is not None:
-            samples.append((snapshot.simulation_time_s, value))
+        if value is None:
+            return []
+        samples.append((snapshot.simulation_time_s, value))
     return samples
 
 

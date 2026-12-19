@@ -7,6 +7,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 
+from simulation.ui.design import plot_style
+
 
 def plot_run(run_directory: Path, output_path: Path | None = None) -> None:
     """Create a seven-panel diagnostic plot from one telemetry CSV."""
@@ -42,6 +44,7 @@ def plot_run(run_directory: Path, output_path: Path | None = None) -> None:
     for axis in axes:
         axis.grid(alpha=0.3)
     figure.suptitle(run_directory.name)
+    plot_style(figure)
     figure.tight_layout()
     if output_path is None:
         plt.show()
@@ -170,9 +173,38 @@ def main(arguments: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("run_directory", type=Path)
+    parser.add_argument("compare", nargs="*", type=Path)
     parser.add_argument("--output", type=Path)
-    parsed_arguments = parser.parse_args(arguments)
-    plot_run(parsed_arguments.run_directory, parsed_arguments.output)
+    parser.add_argument("--signals", nargs="+")
+    parser.add_argument("--list", action="store_true", help="list signals, units and checks")
+    parser.add_argument("--events", action="store_true", help="print event log")
+    parser.add_argument("--align-event", help="event type, optionally TYPE#occurrence")
+    parser.add_argument("--event", action="append", default=[], help="mark event type")
+    parser.add_argument("--requirement", help="focus on one recorded REQ identifier")
+    args = parser.parse_args(arguments)
+    if not any((args.compare, args.signals, args.list, args.events,
+                args.align_event, args.event, args.requirement)):
+        plot_run(args.run_directory, args.output)
+        return
+    from simulation.tools.analysis import describe, load_recording
+    from simulation.tools.comparison import comparison_figure, export_plot
+    try:
+        records = [load_recording(d) for d in (args.run_directory, *args.compare)]
+        print(describe(records, events=args.events))
+        if args.list:
+            return
+        figure = comparison_figure(
+            records, args.signals or ["validated_rotor_speed_rpm", "allowed_fuel_command"],
+            align_event=args.align_event, requirement=args.requirement,
+            event_types=tuple(args.event),
+        )
+        if args.output:
+            export_plot(figure, args.output)
+            plt.close(figure)
+        else:
+            plt.show()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

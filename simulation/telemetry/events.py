@@ -11,7 +11,7 @@ from simulation.protection.types import ProtectionLimiter
 from simulation.telemetry.snapshot import SimulationSnapshot
 
 
-EVENT_SCHEMA_VERSION = "1.0"
+EVENT_SCHEMA_VERSION = "1.1"
 
 
 class EventCategory(Enum):

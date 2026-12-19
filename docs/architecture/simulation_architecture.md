@@ -2,9 +2,12 @@
 
 ## Purpose
 
-The simulation provides modular plant, control, protection, and operator layers
-for Mini-FADEC development. The engine remains a deliberately simplified
-single-spool grey-box model rather than a validated thermodynamic model.
+The simulation separates the educational SIL plant, control, protection,
+operator interfaces and verification services. Both plants implement the same
+project-owned interface. The first-order reference has two dynamic states.
+The integrated PathSim candidate adds effective fuel lag and nonlinear spool
+and thermal dynamics. Their supported evidence is defined in the
+[model capability matrix](../verification/model_suitability.md).
 
 ## Signal Architecture
 
@@ -28,14 +31,18 @@ that narrowly scoped state without modifying it. Simulation-only fault
 injection operates after normal sensor effects and publishes `RawSensorData`,
 whose optional values represent dropout explicitly. Validation publishes
 `ValidatedSensorData` and health diagnostics. State transitions, speed
-feedback, and EGT protection use only validated values; only plant integration
-and simulation-only diagnostic comparisons use truth directly.
+feedback, and EGT protection use only validated values. The initial raw
+and validated readings are unavailable until the first scheduled acquisition
+and validation. Truth is available to the sensor model, simulation displays,
+plant diagnostics and explicit simulation-only evaluators.
 
 ## Main Modules
 
 - `simulation/configuration/` separates versioned physical engine definitions
   from versioned FADEC calibration and validates their compatibility before a
   runtime is created.
+- `simulation/plants/` defines `EnginePlant`, the selection factory, first-order
+  configuration and PathSim implementation. Only its adapter drives the solver.
 - `simulation/models/` contains rotor-speed and EGT plant dynamics plus
   algebraic thrust and fuel-flow estimates.
 - `simulation/sensors/` converts engine truth into measured rotor speed and
@@ -51,11 +58,18 @@ and simulation-only diagnostic comparisons use truth directly.
 - `simulation/scheduling/` owns immutable periodic-task definitions,
   integer-tick release logic, timing presets, and runtime diagnostics.
 - `simulation/application/` composes the components and provides terminal and
-  graphical interactive applications.
+  graphical interactive entry points.
+- `simulation/ui/` contains the Qt workbench, live worker, shared design
+  tokens and interactive displays.
 - `simulation/telemetry/` owns the canonical runtime snapshot, typed events,
   stable serializers, run metadata, and deterministic CSV recorder.
 - `simulation/tools/` provides offline run inspection and plotting without
   participating in the live simulation loop.
+- `simulation/scenarios/` supplies the library, triggers, runner and scenario CLI.
+- `simulation/verification/` owns the baseline, formal catalogue, model
+  capabilities, criteria, evidence, trace joins and verdicts.
+- `simulation/campaigns/` validates selections, runs isolated procedures and
+  packages results for the command line and desktop clients.
 - `simulation/examples/` contains open-loop and closed-loop demonstrations.
 
 The component boundaries use the protocols and data types in
@@ -359,7 +373,7 @@ Unavailable sensor and derived values remain `None`; serializers do not turn
 them into zero.
 
 ```text
-Operator / future dashboard
+Operator / live dashboard
         | commands
         v
 SimulationService
@@ -386,23 +400,19 @@ use the same in-process interface or add a narrow transport adapter around it;
 the UI must not calculate control values, decide transitions, parse terminal
 text, or read component internals.
 
-The current live dashboard uses this service directly. Its run-name field and
-record/stop buttons control the same recorder lifecycle as the terminal, show
-live sample and event counts, and finalize an active recording when the
-dashboard window closes. A Manual/Runner switch explicitly transfers command
-ownership. Runner mode exposes the deterministic regression library through a
-dropdown and advances the selected `ScenarioRunner` incrementally from the
-dashboard timer. Scenario actions exclusively own engine, sensor, and
-recording commands during that mode, so conflicting manual widgets are
-disabled until the run finishes or is cancelled and the operator switches
-back to manual mode.
+The [desktop workbench](desktop.md) owns a separate live session. A Qt
+worker serializes operator requests against `DashboardSimulation` and
+calls its elapsed-time adapter. A display timer reads the newest published
+frame. The recorder samples on scheduler releases independently of display
+refresh. Manual recordings share the terminal recorder lifecycle and finish
+on stop or close. The scenario runner has exclusive command and recording
+ownership until it finishes or is cancelled. Returning to manual mode
+restores the manual simulation.
 
-The dashboard timing overlay displays the active preset, base tick, current
-logical time and tick, missed releases, and the complete per-task timing
-table. It is read-only: preset definitions are maintained in
-`simulation/scheduling/presets.py`, while scenarios select presets through
-their configuration overrides. The overlay refreshes at the UI rate and is
-strictly observational; it never releases control or plant tasks.
+The **Timing** tab shows the preset, base tick, logical tick, missed
+releases and task counters. **Setup** selects a named preset from
+`simulation/scheduling/presets.py` in manual mode while OFF with recording
+stopped. Scenarios retain their declared overrides.
 
 ### Telemetry and event schemas
 
@@ -410,7 +420,8 @@ Snapshot serialization uses an explicit ordered `TELEMETRY_FIELDS` schema.
 Enums become their stable string values, immutable parameter and diagnostic
 tuples become compact JSON, and optional values become empty CSV cells while
 remaining `None` in the Python API. The current telemetry schema version is
-`1.1`. Renaming, removing, or changing the meaning of a field requires a
+`1.4`. Metadata also uses `1.4` and declares signal units.
+Renaming, removing, or changing the meaning of a field requires a
 schema-version change; compatible field additions require deliberate review
 of the explicit header.
 
@@ -422,7 +433,10 @@ detect state and health transitions, light-off, protection faults, safety
 cutoff, reset results, and debounced limiter changes. Persistent conditions do
 not create an event every cycle. Recent events are held in a configurable
 bounded deque and exposed as an immutable tuple. The event schema is versioned
-independently at `1.0`.
+independently at `1.1`. Operator commands, markers and recording boundaries
+use current scheduler time. State transitions detected on snapshots retain
+the observation time. For schema 1.0 recordings the operator event timestamp
+could lag the action by up to one snapshot period.
 
 ### Deterministic sampling and recorder lifecycle
 
@@ -435,11 +449,12 @@ initial state, configuration, random seed, time step, and operator sequence
 therefore produce equivalent telemetry and event CSV content.
 
 Starting a recording creates a sanitized, unique directory under the
-configurable `artifacts/runs/` base. Existing directories are never
+configurable `~/Mini-FADEC Data/runs/` base. Set `MINI_FADEC_DATA_DIR` to
+choose a different parent directory for runs and campaigns. Existing directories are never
 overwritten:
 
 ```text
-artifacts/runs/2026-07-20_143505_normal_run/
+~/Mini-FADEC Data/runs/2026-07-20_143505_normal_run/
   telemetry.csv
   events.csv
   metadata.json
@@ -464,9 +479,11 @@ The interactive terminal adds `record start [run_name]`, `record stop`,
 `record status`, `mark <text>`, and `runs`. Offline artifacts can be inspected
 with:
 
-```text
-python -m simulation.tools.inspect_run artifacts/runs/<run-directory>
-python -m simulation.tools.plot_run artifacts/runs/<run-directory>
+```bash
+data="${MINI_FADEC_DATA_DIR:-$HOME/Mini-FADEC Data}"
+run="$data/runs/2026-07-20_143505_normal_run"
+python -m simulation.tools.inspect_run "$run"
+python -m simulation.tools.plot_run "$run"
 ```
 
 The inspector uses only the standard library. Plotting uses the project's
@@ -475,13 +492,11 @@ never called from live integration.
 
 ## Deterministic Scenario Verification
 
-Sprint 12 adds a non-interactive execution path for repeatable project-level
-simulation verification. It is deliberately separate from engine physics,
-control, protection, signal validation, telemetry capture, and terminal or
-dashboard presentation:
+The same execution path supports repeatable project-level verification from
+the scenario CLI, campaign manager and workbench.
 
 ```text
-Terminal / future dashboard / CLI
+Scenario CLI / campaign service
                 |
                 v
         Scenario execution API
@@ -648,30 +663,33 @@ time with continuous dwell, overshoot, acceleration limit, actuator
 invariants, event observed or absent, sensor fault response time, fuel-cutoff
 response, limiter intervention, sensor-health transition, explicit
 no-truth-fallback behavior, scheduler preset match, exact task count and rate
-ratio, no missed release, and deterministic task order. Missing evidence
-becomes `NOT_EVALUATED` or
-`NOT_APPLICABLE`; evaluator exceptions become `ERROR` and can never pass.
+ratio, no missed release, and deterministic task order. `ReleaseAudit`
+compares actual task dispatch after each base tick against independently
+calculated periods, phases and priorities. Its persisted summary includes
+counts and the first mismatch. A list of scheduled tasks on a snapshot
+alone cannot establish actual dispatch.
 
-`RequirementEvidence` uses explicit optional fields for measured and expected
-values, bounds, tolerance, margin, evaluation and violation times, state,
-action or event identity, maximum violation, and diagnostics. It contains no
-live simulation object. Numeric boundaries are inclusive within their stated
-tolerance, and unavailable values remain `None` rather than becoming zero.
+Before execution, `bind_criteria` resolves the speed target from the
+specified throttle action and engine envelope. It binds the acceleration
+limit to the selected calibration and the hot-start deadline to at most
+one protection period. The target stays fixed even if software under test
+publishes an incorrect setpoint. Speed overshoot has a strict upper bound.
+The startup sequence check covers the initial four states for `FADEC-OPS-001`.
+A separate full lifecycle check preserves the eight-state regression.
 
-Overall PASS requires completed execution, no required action failure or
-timeout, no impacting requirement failure, and successful report generation.
-Any `CRITICAL`, `MAJOR`, or `MINOR` failure fails the scenario. An `INFO`
-failure is a warning by default and may leave the scenario PASS. Any evaluator
-`ERROR`, execution error, timeout, or report error fails the scenario. An
-explicit cancellation returns `CANCELLED` and still finalizes artifacts.
+`RequirementEvidence` records observations, expectations, limits, tolerance,
+margin, violation times, state, action or event identity and diagnostics.
+Mandatory missing evidence produces `NOT_EVALUATED` and prevents an aggregate
+pass. Controlled exclusions require an explicit rationale. Execution state
+is reported separately from the verification verdict. See the
+[aggregation rules](../verification/campaigns.md#verdict-policy).
 
 ### Scenario library, CLI, and artifacts
 
-The mandatory registry contains normal lifecycle, large throttle step, rapid
-throttle reduction, RPM dropout, EGT dropout, soft overspeed, hard overspeed,
-and four scheduler regressions: single-rate lifecycle, nominal multi-rate
-lifecycle, nominal multi-rate throttle transient, and nominal multi-rate RPM
-dropout. Experimental slow-controller and slow-sensor scenarios are available
+The 18 mandatory procedures cover the lifecycle, throttle transients,
+dropouts, overspeed, reset interlocks, hot and hung starts, speed scheduling,
+protection arbitration, fault matrices and four scheduling regressions.
+Experimental slow-controller and slow-sensor scenarios are available
 individually. The slow-sensor case intentionally retains the 10 ms cutoff
 requirement to expose degraded latency and is excluded from mandatory
 `run-all`. Fault and overspeed scenarios create their inputs through the
@@ -693,13 +711,14 @@ python -m simulation.scenarios.cli run-all
 scenario fails. Core runner methods never print; only the CLI adapter formats
 terminal summaries.
 
-Every recorded scenario extends the unique Sprint 11 run directory:
+A recorded scenario extends the unique run directory with evaluation artifacts.
 
 ```text
-artifacts/runs/<unique-scenario-run>/
+~/Mini-FADEC Data/runs/<unique-scenario-run>/
   telemetry.csv
   events.csv
   metadata.json
+  snapshots.csv
   scenario.json
   requirements.json
   report.md
@@ -709,6 +728,11 @@ If automatic full-run recording is disabled and no recording action starts a
 session, finalization still creates a recorder-backed diagnostic directory
 with the final snapshot so controlled failures and cancellations retain the
 same report artifact structure without duplicating CSV-writing logic.
+
+`snapshots.csv` stores the same snapshot series used by the evaluators
+(nominally 5 ms after initialization). The telemetry stream has its own
+nominal period of 50 ms. `requirements.json` schema 1.3 adds the timing
+audit, snapshot count, domain diagnostics and evidence gaps.
 
 `scenario.json` uses explicit action, trigger, condition, and evaluator type
 names plus parameters. `requirements.json` contains schema version, baseline
@@ -727,38 +751,45 @@ uses the narrow application-service protocol; add a condition that reads only
 `ConditionContext`; add an evaluator that returns `EvaluationOutcome` with
 typed evidence; or add a scenario factory to the explicit ordered library.
 New definitions must also be supported by explicit serialization and focused
-tests. A future dashboard can call the runner and progress interfaces directly
-and render snapshots, events, action state, and final results without reading
-low-level component state.
+tests.
+
+## Campaign management and workbench
+
+The manager resolves catalogue and group selections into unique scenarios
+and explicit seed and repetition entries. A new runner executes each entry
+synchronously. Before crediting results, the manager checks persisted
+recordings, execution identity, evaluator and action results. It compares
+completed repetitions, then joins recorded results to controlled objectives
+and exports the [campaign evidence](../verification/campaigns.md).
+
+The [workbench](../verification/workbench.md) runs this service on a single
+background worker. A queue delivers progress to the Qt main thread.
+Cancellation uses a shared event checked between steps. Historical analysis
+only reads files. The live workspace has its own service instance. The
+workbench locks its controls during a campaign.
 
 ## Current Limitations
 
 The simulation does not model redundant sensors, voting, analytical signal
 reconstruction, sensor filters, model-based diagnosis, communication-bus
-faults, or hardware drivers. Injected faults are simulation controls rather
-than production FADEC functionality. Detailed compressor maps, combustion
-chemistry, environmental corrections, actuator dynamics, and real-time
-hardware communication also remain outside the current scope. Acceleration and
-deceleration protection are simplified signal- and command-rate constraints;
-they do not model compressor surge margin, flameout, or combustor stability.
-Overspeed protection assumes one validated speed channel and does not model
-redundant trip hardware.
+faults, or hardware drivers. Fault injection is a simulation control. Only
+the nonlinear plant models a lagged fuel input. Its ambient offset and
+algebraic thrust correction do not establish physical environmental
+performance. Neither plant resolves compressor maps, combustion chemistry,
+surge, flameout or redundant trip hardware.
 
-Run recording and scenario verification currently use synchronous local file
-I/O and retain one scenario's evidence in memory. They do not provide database
-indexing, networking, background workers, cross-version migration, online
-streaming verification, campaigns, optimization, a YAML language, or live
-comparison of loaded historical runs. Partial progress reports requirement
-definitions as not yet evaluated; authoritative evaluation is post-run.
-Wall-clock and Git metadata are identification aids rather than deterministic
-comparison fields.
+Campaigns use synchronous local files. The runner holds a scenario's samples
+in memory until evaluation and stores summaries across scenarios. There is
+no distributed execution, signed approval workflow, database indexing,
+migration service or online streaming verification. Progress is provisional
+until post-run evaluation. Wall time and Git state aid identification.
 
 The scheduler is a deterministic logical-time development model, not an
 operating-system real-time scheduler. It does not model execution duration,
 jitter, preemption, CPU overload, deadlines, or hardware interrupts. Current
 periods, priorities, and phase choices are unvalidated development assumptions.
-The dashboard is refreshed by Matplotlib wall-clock callbacks, but those
-callbacks only request logical base ticks and render held results.
+Live pacing uses monotonic elapsed time in a worker. Qt redraws can skip
+intermediate display frames without changing scheduler or recorder releases.
 
 This framework is a simulation and development verification environment. It
 is not a certified aerospace verification tool and does not implement a

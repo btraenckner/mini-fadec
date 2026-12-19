@@ -12,12 +12,10 @@ def test_initial_snapshot_contains_safe_dashboard_telemetry() -> None:
 
     assert snapshot.operating_state is EngineOperatingState.OFF
     assert snapshot.speed_setpoint_rpm == pytest.approx(0.0)
-    assert snapshot.measured_rotor_speed_rpm == pytest.approx(
-        snapshot.rotor_speed_rpm
-    )
-    assert snapshot.measured_exhaust_temperature_c == pytest.approx(
-        snapshot.exhaust_temperature_c
-    )
+    assert snapshot.measured_rotor_speed_rpm is None
+    assert snapshot.validated_rotor_speed_rpm is None
+    assert snapshot.measured_exhaust_temperature_c is None
+    assert snapshot.validated_exhaust_temperature_c is None
     assert snapshot.rotor_speed_sensor_sample_period_s == pytest.approx(0.005)
     assert snapshot.exhaust_temperature_sensor_sample_period_s == pytest.approx(
         0.005

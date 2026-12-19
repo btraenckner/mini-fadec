@@ -87,3 +87,21 @@ manufacturer specification.
 These profiles remain grey-box development inputs. Their version identifiers
 provide traceability; they do not imply that an engine model or calibration is
 validated or certified.
+
+## Reuse in verification campaigns
+
+Select a registered engine and its matched FADEC calibration as a pair.
+`software_configuration` can select the profile default or assert the exact
+calibration identifier and version. The Git revision, dirty state and archived
+simulation source identify the running implementation separately.
+`plant` selects a backend using the profile's existing plant parameters.
+Changing a backend preserves the control software and acceptance criteria.
+
+The [campaign validator](../verification/campaigns.md) checks engine and
+calibration compatibility, case applicability, required scheduler settings,
+initial state, challenge conditions and version references before execution.
+The catalogue controls the OFF start and ambient points. The run's
+`scenario.json` records the resulting profile-dependent criteria, including
+the demand target calculated from the specified command and operating
+envelope. A compatible pair can still fail a procedure. Review stimuli and
+parameter provenance before drawing conclusions about a different profile.

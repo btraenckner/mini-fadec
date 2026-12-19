@@ -176,6 +176,8 @@ class PathSimGreyBoxEngineModel:
                 self._state.exhaust_temperature_c
             ),
             latest_thrust_n=self._latest_outputs.estimated_thrust_n,
+            numerical_guards=tuple(self._adapter.guards.items()),
+            saturations=tuple(self._adapter.saturations.items()),
             pathsim=PathSimPlantDiagnostics(
                 pathsim_version=self._adapter.pathsim_version,
                 solver_id=self.configuration.solver.solver_id,
@@ -248,6 +250,10 @@ class PathSimGreyBoxEngineModel:
         ambient: AmbientConditions,
     ) -> GreyBoxStateVector:
         initial = self.configuration.initial_conditions
+        if initial.gas_temperature_c is None and (
+            ambient.temperature_c < self.configuration.minimum_gas_temperature_c
+        ):
+            raise ValueError("cold initial temperature below model domain")
         return GreyBoxStateVector(
             effective_fuel=initial.effective_fuel,
             normalized_speed=initial.normalized_speed,

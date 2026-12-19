@@ -70,7 +70,8 @@ def test_limiter_activation_persistence_and_release_are_debounced() -> None:
 
 
 def test_sensor_health_and_hard_overspeed_transitions_are_typed() -> None:
-    initial = EngineSimulationCoordinator().snapshot
+    initial = EngineSimulationCoordinator().step_one_tick()
+    assert initial.rotor_speed_health is ChannelHealth.VALID
     event_log = SimulationEventLog()
     monitor = SimulationEventMonitor(event_log, initial)
     invalid = replace(
@@ -111,6 +112,18 @@ def test_fault_events_and_user_marker_are_recorded_by_public_services() -> None:
     assert EventType.SENSOR_FAULT_CLEARED in event_types
     assert marker.event_type is EventType.USER_MARKER
     assert marker.message == "before throttle step"
+
+
+def test_operator_events_use_authoritative_time_between_snapshot_releases():
+    service = SimulationService(coordinator=EngineSimulationCoordinator())
+    for _ in range(3):
+        service.step_one_tick()
+    assert service.get_latest_snapshot().simulation_time_s < service.current_simulation_time_s
+    service.request_start()
+    marker = service.add_marker("after command")
+    assert service.get_recent_events()[-2].event_type is EventType.STARTUP_REQUESTED
+    assert service.get_recent_events()[-2].simulation_time_s == service.current_simulation_time_s
+    assert marker.simulation_time_s == service.current_simulation_time_s
 
 
 def test_reset_result_waits_for_state_machine_processing() -> None:

@@ -1,5 +1,6 @@
 """Deterministic unpaced scenario execution through the application service."""
 
+import csv
 import json
 import time
 from collections.abc import Callable
@@ -7,12 +8,14 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from types import MappingProxyType
 
 from simulation.application.factory import create_application
 from simulation.application.simulation_service import SimulationService
-from simulation.configuration.engine_definition import EngineDefinition
+from simulation.configuration.engine_definition import EngineDefinition, EngineOperatingEnvelope
 from simulation.configuration.fadec_calibration import FadecCalibration
 from simulation.core.types import AmbientConditions
+from simulation.paths import data_root
 from simulation.plants.config import PlantSelectionConfig
 from simulation.plants.factory import plant_selection_for
 from simulation.scenarios.actions import (
@@ -28,7 +31,9 @@ from simulation.scheduling.diagnostics import SchedulerDiagnostics
 from simulation.telemetry.events import SimulationEvent
 from simulation.telemetry.recorder import RunRecorder, RunRecorderParameters
 from simulation.telemetry.snapshot import SimulationSnapshot
-from simulation.verification.report import write_verification_artifacts
+from simulation.verification.criteria import bind_criteria
+from simulation.verification.report import write_verification_artifacts, write_snapshots
+from simulation.verification.timing import ReleaseAudit
 from simulation.verification.requirements import (
     EvaluationContext,
     RequirementStatus,
@@ -38,7 +43,7 @@ from simulation.verification.results import (
     ScenarioOverallStatus,
     ScenarioResult,
     evaluate_requirements,
-    requirement_failure_impacts_scenario,
+    verification_verdict,
 )
 
 
@@ -151,6 +156,13 @@ class ScenarioRunner:
                 engine_definition=self._engine_definition,
                 fadec_calibration=self._fadec_calibration,
             )
+        config = self._service.coordinator.scheduler_config
+        if self._service.engine_definition and self._service.fadec_calibration:
+            self._scenario = bind_criteria(
+                effective_scenario, self._service.engine_definition, self._service.fadec_calibration,
+                config.task("protection").period_ticks * config.base_tick_s,
+            )
+        self._audit = ReleaseAudit(config)
         self._execution_state = ScenarioExecutionState.RUNNING
         self._action_results = {
             action.action_id: ActionResult(
@@ -196,6 +208,8 @@ class ScenarioRunner:
             self._check_termination()
             if self._execution_state is ScenarioExecutionState.RUNNING:
                 snapshot = self._service.step_one_tick()
+                scheduler = self._service.coordinator.scheduler
+                self._audit.observe(scheduler.current_tick - 1, scheduler.last_tick_execution_order)
                 if (
                     snapshot.snapshot_sequence_number
                     != self._snapshots[-1].snapshot_sequence_number
@@ -517,19 +531,69 @@ class ScenarioRunner:
             recording_error = f"{type(error).__name__}: {error}"
             self._service.close(completed=False)
 
+        timing = self._audit.evidence()
+        plant = self._service.get_plant_diagnostics()
+        engine = self._service.engine_definition
+        calibration = self._service.fadec_calibration
+        scheduler = self._service.coordinator.scheduler_config
+        gap = None
+        if timing.snapshots_due != len(self._snapshots) - 1 or any(
+            sample.snapshot_sequence_number != index
+            for index, sample in enumerate(self._snapshots)
+        ):
+            gap = "Missing scheduler snapshots"
+        elif timing.first_mismatch:
+            gap = timing.first_mismatch
+        elif plant.numerical_guards:
+            gap = f"Model domain guard activated {plant.numerical_guards}"
+        elif "command_clamp" in dict(plant.saturations):
+            gap = "Actuator command outside model domain"
+        if self._run_directory is not None:
+            try:
+                write_snapshots(self._run_directory, self._snapshots)
+                recording = self._service.get_recording_status()
+                if not recording or recording.telemetry_sample_count < 1 or any(
+                    not (self._run_directory / name).stat().st_size
+                    for name in ("telemetry.csv", "events.csv", "metadata.json")
+                ):
+                    gap = "Recording missing required telemetry"
+                elif (self._execution_state is ScenarioExecutionState.COMPLETED
+                      and recording.completion_status != "complete"):
+                    gap = "Incomplete recording"
+                else:
+                    for name, count in (("telemetry.csv", recording.telemetry_sample_count),
+                                        ("events.csv", recording.event_count)):
+                        with (self._run_directory / name).open(encoding="utf-8", newline="") as stream:
+                            if sum(1 for _ in csv.reader(stream)) != count + 1:
+                                gap = f"Truncated {name}"
+            except Exception as error:
+                recording_error = f"{type(error).__name__}: {error}"
+        else:
+            recording_error = recording_error or "No recording directory"
         evaluation_context = EvaluationContext(
             snapshots=tuple(self._snapshots),
             events=tuple(self._events),
-            action_results=self._action_results,
+            action_results=MappingProxyType(self._action_results),
             time_step_s=self._service.base_tick_s,
+            envelope=engine.operating_envelope if engine else EngineOperatingEnvelope(),
+            stopped_speed_rpm=calibration.state_machine.stopped_speed_threshold_rpm if calibration else None,
+            protection_period_s=scheduler.task("protection").period_ticks * scheduler.base_tick_s,
+            timing=timing,
+            numerical_guards=plant.numerical_guards,
+            saturations=plant.saturations,
+            engine_profile_id=self._service.engine_profile_id,
+            execution_status=self._execution_state.value,
+            evidence_gap=recording_error or gap,
         )
         requirement_results = evaluate_requirements(
             self._scenario.requirements,
             evaluation_context,
         )
         overall_status = self._overall_status(requirement_results)
+        if gap and overall_status is ScenarioOverallStatus.PASS:
+            overall_status = ScenarioOverallStatus.INCOMPLETE
         if recording_error is not None:
-            overall_status = ScenarioOverallStatus.FAIL
+            overall_status = ScenarioOverallStatus.ERROR
             self._exception_details = _join_errors(
                 self._exception_details,
                 f"Recording finalization failed: {recording_error}",
@@ -555,8 +619,7 @@ class ScenarioRunner:
             for result in requirement_results
         )
         not_evaluated_count = sum(
-            result.status
-            in {RequirementStatus.NOT_EVALUATED, RequirementStatus.NOT_APPLICABLE}
+            result.status is RequirementStatus.NOT_EVALUATED
             for result in requirement_results
         )
         critical_failure_count = sum(
@@ -601,6 +664,11 @@ class ScenarioRunner:
         self._result = ScenarioResult(
             scenario_id=self._scenario.scenario_id,
             scenario_name=self._scenario.name,
+            numerical_guards=plant.numerical_guards,
+            saturations=plant.saturations,
+            timing=timing,
+            evidence_gap=recording_error or gap,
+            snapshot_count=len(self._snapshots),
             overall_status=overall_status,
             execution_status=self._execution_state.value,
             simulation_start_time_s=simulation_start_s,
@@ -663,8 +731,8 @@ class ScenarioRunner:
                 )
                 self._result = replace(
                     self._result,
-                    overall_status=ScenarioOverallStatus.FAIL,
-                    summary=f"FAIL: report generation failed; {summary}",
+                    overall_status=ScenarioOverallStatus.ERROR,
+                    summary="ERROR: report generation failed",
                     exception_details=self._exception_details,
                 )
         # Authoritative evidence is persisted and attached to the typed result.
@@ -680,27 +748,22 @@ class ScenarioRunner:
         assert self._scenario is not None
         if self._execution_state is ScenarioExecutionState.CANCELLED:
             return ScenarioOverallStatus.CANCELLED
-        if self._execution_state is not ScenarioExecutionState.COMPLETED:
-            return ScenarioOverallStatus.FAIL
+        if any(r.status is RequirementStatus.ERROR for r in requirement_results):
+            return ScenarioOverallStatus.ERROR
         if any(
             result.required_success
-            and result.status
-            in {ActionExecutionStatus.FAILED, ActionExecutionStatus.TIMED_OUT}
+            and result.status in {ActionExecutionStatus.FAILED, ActionExecutionStatus.TIMED_OUT}
             for result in self._action_results.values()
-        ):
+        ) or self._execution_state is ScenarioExecutionState.TIMED_OUT:
             return ScenarioOverallStatus.FAIL
-        results_by_id = {
-            result.requirement_id: result for result in requirement_results
-        }
-        if any(
-            requirement_failure_impacts_scenario(
-                requirement,
-                results_by_id[requirement.requirement_id],
-            )
-            for requirement in self._scenario.requirements
+        if self._execution_state is ScenarioExecutionState.FAILED:
+            return ScenarioOverallStatus.ERROR
+        if self._execution_state is not ScenarioExecutionState.COMPLETED or any(
+            action.required_success and action.status is not ActionExecutionStatus.EXECUTED
+            for action in self._action_results.values()
         ):
-            return ScenarioOverallStatus.FAIL
-        return ScenarioOverallStatus.PASS
+            return ScenarioOverallStatus.INCOMPLETE
+        return verification_verdict(self._scenario.requirements, requirement_results)
 
     def _ordered_action_results(self) -> tuple[ActionResult, ...]:
         assert self._scenario is not None
@@ -733,7 +796,7 @@ def _default_service_factory(
         None if random_seed_value is None else int(random_seed_value)
     )
     base_directory = Path(
-        str(overrides.get("artifact_base_directory", "artifacts/runs"))
+        str(overrides.get("artifact_base_directory", data_root() / "runs"))
     )
     telemetry_sampling_period_s = float(
         overrides.get("telemetry_sampling_period_s", 0.05)

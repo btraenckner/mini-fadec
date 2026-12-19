@@ -5,6 +5,8 @@ import numpy as np
 
 from simulation.core.types import ActuatorCommand, AmbientConditions
 from simulation.models.engine_model import FirstOrderEngineModel
+from simulation.paths import example_plot
+from simulation.ui.design import plot_style
 
 
 def fuel_command_schedule(time_s: float) -> float:
@@ -46,9 +48,7 @@ def main() -> None:
         )
 
         rotor_speeds_rpm.append(engine_model.state.rotor_speed_rpm)
-        exhaust_temperatures_c.append(
-            engine_model.state.exhaust_temperature_c
-        )
+        exhaust_temperatures_c.append(engine_model.state.exhaust_temperature_c)
         fuel_commands.append(fuel_command)
         estimated_thrusts_n.append(outputs.estimated_thrust_n)
 
@@ -72,10 +72,11 @@ def main() -> None:
     axes[3].grid()
 
     figure.suptitle("Mini-FADEC open-loop engine response")
+    plot_style(figure)
     figure.tight_layout()
 
     figure.savefig(
-        "results/02_open_loop_engine_response.png",
+        example_plot("02_open_loop_engine_response.png"),
         dpi=150,
     )
 

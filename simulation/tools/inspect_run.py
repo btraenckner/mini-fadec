@@ -72,6 +72,10 @@ def inspect_run(run_directory: Path) -> str:
 
     lines = (
         f"Run name: {metadata.get('run_name', 'unavailable')}",
+        f"Recording: {metadata.get('completion_status', 'unknown')}",
+        f"Verdict: {metadata.get('overall_verification_result', 'NOT_RUN')}",
+        f"Numerical guards: {metadata.get('numerical_guards', 'unavailable')}",
+        f"Model saturations: {metadata.get('saturations', 'unavailable')}",
         f"Duration: {last_time_s - first_time_s:.3f} s",
         f"Samples: {len(telemetry)}",
         f"Events: {len(events)}",

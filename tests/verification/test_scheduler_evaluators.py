@@ -108,3 +108,15 @@ def test_scheduler_evaluators_report_mismatched_evidence() -> None:
     assert DeterministicTaskOrderRequirementEvaluator().evaluate(
         order_context
     ).status is RequirementStatus.FAIL
+
+
+def test_observed_dispatch_failure_cannot_be_hidden_by_configured_snapshot_order():
+    from simulation.scheduling.presets import nominal_multirate
+    from simulation.verification.timing import ReleaseAudit
+
+    audit = ReleaseAudit(nominal_multirate())
+    audit.observe(0, ("plant", "command"))
+    context = replace(_context(), timing=audit.evidence())
+    result = DeterministicTaskOrderRequirementEvaluator().evaluate(context)
+    assert result.status == RequirementStatus.FAIL
+    assert "observed" in result.message.lower()

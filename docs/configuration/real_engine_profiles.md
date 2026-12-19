@@ -7,7 +7,7 @@ definition, FADEC calibration, source references, assumptions, and profile
 fidelity in `metadata.json`.
 
 The profiles can be selected in the live dashboard under
-`PLANT` > `SELECT ENGINE PROFILE`. The plant backend remains independently
+**Live simulation → Setup → Profile**. The plant backend remains independently
 selectable as either First-order or PathSim. Profile changes are accepted only
 while the engine is `OFF` and recording is stopped.
 

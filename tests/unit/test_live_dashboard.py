@@ -1,586 +1,430 @@
-"""Headless unit tests for the Matplotlib live engine dashboard."""
+"""Exercise the native dashboard, its command queue and actual recorded output."""
 
+import csv
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 
-import matplotlib
+import numpy as np
 import pytest
-from matplotlib.colors import to_rgba
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 
-matplotlib.use("Agg")
-
-from simulation.application.live_dashboard import LiveEngineDashboard  # noqa: E402
-from simulation.application.dashboard_model import DashboardSimulation  # noqa: E402
-from simulation.application.simulation_service import SimulationService  # noqa: E402
-from simulation.operation.engine_state import EngineOperatingState  # noqa: E402
-from simulation.scenarios.actions import AddMarkerAction  # noqa: E402
-from simulation.scenarios.definitions import Scenario  # noqa: E402
-from simulation.scenarios.library import list_all_scenarios  # noqa: E402
-from simulation.scenarios.triggers import AtTimeTrigger  # noqa: E402
-from simulation.sensors.fault_injection import (  # noqa: E402
-    BiasSensorFault,
-    DropoutSensorFault,
-    ForcedValueSensorFault,
-    SensorChannel,
-)
-from simulation.validation.sensor_validation import ChannelHealth  # noqa: E402
-from simulation.telemetry.metadata import GitMetadata  # noqa: E402
-from simulation.telemetry.recorder import (  # noqa: E402
-    RunRecorder,
-    RunRecorderParameters,
-)
+from simulation.application.dashboard_model import DashboardSimulation
+from simulation.application.live_dashboard import LiveEngineDashboard
+from simulation.application.simulation_service import SimulationService
+from simulation.scenarios.actions import AddMarkerAction
+from simulation.scenarios.definitions import Scenario
+from simulation.scenarios.library import list_all_scenarios
+from simulation.scenarios.triggers import AtTimeTrigger
+from simulation.telemetry.metadata import GitMetadata
+from simulation.telemetry.recorder import RunRecorder, RunRecorderParameters
+from simulation.ui.live import LivePage
+from simulation.ui.theme import apply_theme
+from simulation.validation.sensor_validation import ChannelHealth
 
 
-def _recording_dashboard(tmp_path: Path) -> LiveEngineDashboard:
+@pytest.fixture
+def create_dashboard(qtbot, qapp):
+    apply_theme(qapp)
+    pages = []
+
+    def create(sim):
+        p = LivePage(sim)
+        pages.append(p)
+        qtbot.addWidget(p)
+        p.resize(1150, 660)
+        p.show()
+        qtbot.waitUntil(lambda: p.frame is not None, timeout=5000)
+        return p
+
+    yield create
+    for p in pages:
+        p.timer.stop()
+        p.session.requestInterruption()
+        assert p.session.wait(5000)
+
+
+@pytest.fixture
+def dashboard(create_dashboard):
+    return create_dashboard(DashboardSimulation())
+
+
+@pytest.fixture
+def recording_dashboard(create_dashboard, tmp_path):
     recorder = RunRecorder(
         RunRecorderParameters(base_directory=tmp_path),
         wall_clock=lambda: datetime(2026, 7, 20, tzinfo=timezone.utc),
         git_metadata_provider=lambda _: GitMetadata(),
     )
-    service = SimulationService(recorder=recorder)
-    return LiveEngineDashboard(
-        dashboard_simulation=DashboardSimulation(service=service)
+    return create_dashboard(
+        DashboardSimulation(service=SimulationService(recorder=recorder))
     )
 
 
-def _scenario_dashboard(tmp_path: Path) -> LiveEngineDashboard:
-    scenario = Scenario(
-        scenario_id="SCN-DASHBOARD-TEST",
-        name="dashboard_test",
-        description="Short deterministic dashboard scenario.",
-        max_duration_s=0.10,
-        time_step_s=0.01,
-        actions=(
-            AddMarkerAction(
-                action_id="complete",
-                description="Complete the short dashboard scenario",
-                trigger=AtTimeTrigger(0.02),
-                marker_text="dashboard scenario complete",
-            ),
-        ),
-        requirements=(),
-        configuration_overrides=(
-            ("artifact_base_directory", str(tmp_path)),
-        ),
+def activate(field, index):
+    assert field.isEnabled() and index >= 0
+    field.setCurrentIndex(index)
+    field.activated.emit(index)
+
+
+def settle(qtbot, p):
+    qtbot.waitUntil(lambda: not p.pending, timeout=5000)
+
+
+def inject(qtbot, p, kind, value="", channel=1):
+    p.tabs.setCurrentIndex(1)
+    p.channel.setCurrentIndex(channel)
+    p.fault_kind.setCurrentIndex(kind)
+    p.value.setText(value)
+    p.inject.click()
+    settle(qtbot, p)
+    assert p.tabs.currentIndex() == 1
+
+
+def test_dashboard_advances_and_refreshes_live_signals(dashboard, qtbot):
+    p = dashboard
+    p.engine_buttons[0].click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s >= 0.02)
+    assert p.values[0].text() in ("CRANKING", "IGNITION", "IDLE")
+    assert len(p.frame.history["times_s"]) >= 2
+    for k, (line, _, _) in p.charts.lines.items():
+        x, y = line.getData()
+        np.testing.assert_equal(x, p.frame.history["times_s"])
+        np.testing.assert_equal(y, p.frame.history[k])
+    assert p.sensor_labels["Period", 1].text() == "5 ms"
+    p.play.click()
+    settle(qtbot, p)
+    assert not p.frame.playing
+
+
+def test_dashboard_uses_grouped_dark_theme_and_live_status_indicators(dashboard, qapp):
+    p = dashboard
+    assert qapp.palette().window().color().lightness() < 64
+    assert p.status.text() == "PAUSED"
+    assert p.values[0].text() == "OFF"
+    assert p.values[1].text() == "INVALID"
+    assert p.values[1].property("tone") == "bad"
+    assert len(p.charts.plots) == 4
+
+
+def test_scenario_dropdown_shows_every_full_label_with_readable_spacing(dashboard):
+    box = dashboard.scenario
+    scenarios = list_all_scenarios()
+    assert box.count() == len(scenarios)
+    for i, scenario in enumerate(scenarios):
+        assert scenario.scenario_id in box.itemText(i)
+        assert (
+            box.fontMetrics().horizontalAdvance(box.itemText(i))
+            < box.view().minimumWidth()
+        )
+
+
+def test_dashboard_plant_panel_selects_pathsim_and_shows_diagnostics(dashboard, qtbot):
+    p = dashboard
+    p.tabs.setCurrentIndex(2)
+    activate(p.plant, p.plant.findData("pathsim_greybox_v1"))
+    settle(qtbot, p)
+    assert "PathSim" in p.info.text()
+    assert "fuel_time_constant_s" in p.metadata.toPlainText()
+    p.tabs.setCurrentIndex(4)
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0)
+    assert any("effective_fuel" in row["field"] for row in p.details.model.rows)
+    assert "0.24.0" in p.metadata.toPlainText()
+
+
+def test_dashboard_hides_plant_selector_with_plant_panel(dashboard):
+    p = dashboard
+    assert not p.plant.isVisible()
+    p.tabs.setCurrentIndex(2)
+    assert p.plant.isVisible()
+    p.tabs.setCurrentIndex(0)
+    assert not p.plant.isVisible()
+
+
+def test_dashboard_selects_engine_profile_and_displays_evidence_level(dashboard, qtbot):
+    p = dashboard
+    activate(p.profile, p.profile.findData("jetcat-p1000-pro"))
+    settle(qtbot, p)
+    assert p.frame.profile == "jetcat-p1000-pro"
+    assert "public-data grey-box" in p.info.text()
+    assert "calibration_id" in p.metadata.toPlainText()
+
+
+def test_dashboard_axes_follow_selected_engine_profile_and_egt_limits(dashboard, qtbot):
+    p = dashboard
+    for name, lo, hi in [("JetCat", 700, 720), ("ADW", 740, 760)]:
+        activate(
+            p.profile,
+            next(i for i in range(p.profile.count()) if name in p.profile.itemText(i)),
+        )
+        settle(qtbot, p)
+        np.testing.assert_allclose(p.intervene.getData()[1], (lo, lo))
+        np.testing.assert_allclose(p.limit.getData()[1], (hi, hi))
+        qtbot.waitUntil(lambda: p.charts.plots[1].viewRange()[1][1] >= hi)
+
+
+def test_dashboard_axes_expand_for_outliers_and_negative_fault_values(
+    create_dashboard, qtbot
+):
+    sim = DashboardSimulation()
+    sim.history.append(
+        replace(
+            sim.get_latest_snapshot(),
+            simulation_time_s=1.0,
+            speed_setpoint_rpm=220000.0,
+            rotor_speed_rpm=225000.0,
+            measured_rotor_speed_rpm=250000.0,
+            validated_rotor_speed_rpm=None,
+            exhaust_temperature_c=1200.0,
+            measured_exhaust_temperature_c=-200.0,
+            validated_exhaust_temperature_c=None,
+            estimated_thrust_n=2000.0,
+        )
     )
-    return LiveEngineDashboard(
-        dashboard_simulation=DashboardSimulation(scenarios=(scenario,)),
-        result_path=tmp_path / "dashboard.png",
+    p = create_dashboard(sim)
+    speed, egt, _, thrust = p.charts.plots
+    qtbot.waitUntil(lambda: speed.viewRange()[1][1] > 250000)
+    assert egt.viewRange()[1][0] < -200 and egt.viewRange()[1][1] > 1200
+    assert thrust.viewRange()[1][1] > 2000
+
+
+def test_dashboard_plant_selection_rejection_is_visible_while_running(dashboard, qtbot):
+    p = dashboard
+    p.engine_buttons[0].click()
+    qtbot.waitUntil(lambda: p.values[0].text() != "OFF")
+    assert not p.plant.isEnabled()
+    p.send("plant", "pathsim_greybox_v1")
+    settle(qtbot, p)
+    assert p.notice.isVisible()
+    assert p.frame.snapshot.plant_model_id == "first_order"
+
+
+def test_dashboard_timing_panel_displays_read_only_diagnostics(dashboard, qtbot):
+    p = dashboard
+    p.tabs.setCurrentIndex(3)
+    assert "nominal-multirate" in p.timing_info.text()
+    assert {"plant", "controller"}.issubset(
+        {r["task_name"] for r in p.tasks.model.rows}
     )
-
-
-def test_dashboard_advances_and_refreshes_live_signals() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard.dashboard_simulation.controls.request_startup()
-
-    snapshot = dashboard.advance_and_refresh(elapsed_wall_time_s=0.02)
-
-    assert snapshot.operating_state is EngineOperatingState.CRANKING
-    assert len(dashboard.dashboard_simulation.history.times_s) == 2
-    assert len(dashboard._rotor_speed_line.get_xdata()) == 2
-    assert len(dashboard._measured_rotor_speed_line.get_xdata()) == 2
-    assert len(dashboard._validated_rotor_speed_line.get_xdata()) == 2
-    assert len(dashboard._measured_egt_line.get_xdata()) == 2
-    assert len(dashboard._validated_egt_line.get_xdata()) == 2
-    assert "RPM T/R/V" in dashboard._telemetry_text.get_text()
-    assert "Sensors" in dashboard._telemetry_text.get_text()
-    assert "Sample R/E" in dashboard._telemetry_text.get_text()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_uses_grouped_dark_theme_and_live_status_indicators() -> None:
-    dashboard = LiveEngineDashboard()
-
-    assert dashboard.figure.get_facecolor() == to_rgba(
-        dashboard._BACKGROUND_COLOR
-    )
-    assert tuple(
-        axis.get_title(loc="left") for axis in dashboard._plot_axes
-    ) == (
-        "ROTOR SPEED",
-        "EXHAUST GAS TEMPERATURE",
-        "FUEL COMMAND",
-        "ESTIMATED THRUST",
-    )
-    assert all(
-        axis.get_facecolor() == to_rgba(dashboard._PLOT_COLOR)
-        for axis in dashboard._plot_axes
-    )
-    dashboard.figure.canvas.draw()
-    speed_tick_labels = tuple(
-        label.get_text() for label in dashboard._plot_axes[0].get_yticklabels()
-    )
-    assert "150k" in speed_tick_labels
-    assert "150000" not in speed_tick_labels
-    assert len(dashboard._scenario_dropdown_labels) == len(list_all_scenarios())
-    assert dashboard._scenario_dropdown_labels[0].startswith("SCN-NORMAL-001")
-    assert dashboard._scenario_dropdown_button.active is False
-
-    dashboard._throttle_slider.set_val(0.65)
-    dashboard.dashboard_simulation.coordinator.inject_sensor_fault(
-        SensorChannel.EXHAUST_TEMPERATURE,
-        DropoutSensorFault(),
-    )
-    dashboard.advance_and_refresh(0.01)
-
-    assert dashboard._throttle_value_text.get_text() == "65%"
-    assert dashboard._throttle_lever_grip.get_y() == pytest.approx(0.60)
-    assert dashboard._throttle_lever_shaft.get_ydata()[-1] == pytest.approx(
-        0.65
-    )
-    assert dashboard._sensor_health_text.get_text() == "SENSORS  INVALID"
-    assert dashboard._sensor_health_text.get_bbox_patch().get_facecolor() == (
-        to_rgba(dashboard._DANGER_COLOR)
-    )
-    dashboard.close(save_result=False)
-
-
-def test_scenario_dropdown_shows_every_full_label_with_readable_spacing() -> None:
-    dashboard = LiveEngineDashboard()
-    expected_labels = tuple(
-        f"{scenario.scenario_id} | {scenario.name.replace('_', ' ')}"
-        for scenario in list_all_scenarios()
-    )
-
-    dashboard._on_mode_switch(None)
-    dashboard._on_scenario_dropdown(None)
-    dashboard.figure.canvas.draw()
-
-    assert dashboard._scenario_dropdown_axis.get_visible()
-    assert dashboard._scenario_dropdown_header_axis.get_visible()
-    assert dashboard._scenario_dropdown_header_axis.texts[0].get_text() == (
-        f"SELECT TESTCASE SCENARIO  /  {len(expected_labels)} AVAILABLE"
-    )
-    assert dashboard._scenario_dropdown_labels == expected_labels
-    assert dashboard._scenario_dropdown_axis.get_position().width >= 0.50
-    assert (
-        dashboard._scenario_dropdown_axis.get_position().height
-        / len(expected_labels)
-        >= 0.025
-    )
-    label_bounds = sorted(
-        (
-            label.get_window_extent(dashboard.figure.canvas.get_renderer())
-            for label in dashboard._scenario_dropdown_selector.labels
-        ),
-        key=lambda bounds: bounds.y0,
-    )
-    assert all(
-        lower.y1 <= upper.y0
-        for lower, upper in zip(label_bounds, label_bounds[1:])
-    )
-
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_plant_panel_selects_pathsim_and_shows_diagnostics() -> None:
-    dashboard = LiveEngineDashboard()
-
-    dashboard._on_plant_panel(None)
-    dashboard._on_plant_selected("PathSim nonlinear grey-box v1")
-    dashboard.advance_and_refresh(0.01)
-
-    snapshot = dashboard.dashboard_simulation.get_latest_snapshot()
-    assert dashboard._plant_panel_axis.get_visible()
-    assert snapshot.plant_model_id == "pathsim_greybox_v1"
-    assert "PathSim nonlinear grey-box v1" in (
-        dashboard._plant_summary_text.get_text()
-    )
-    assert "fuel_time_constant_s" in (
-        dashboard._plant_configuration_text.get_text()
-    )
-    assert "effective fuel" in dashboard._plant_diagnostics_text.get_text()
-    assert "0.24.0" in dashboard._plant_diagnostics_text.get_text()
-    assert dashboard._plant_panel_button.label.get_text().startswith(
-        "PLANT: PS"
-    )
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_hides_plant_selector_with_plant_panel() -> None:
-    dashboard = LiveEngineDashboard()
-
-    dashboard._on_plant_panel(None)
-    assert dashboard._plant_selector_axis.get_visible()
-    assert dashboard._plant_model_selector.active
-    assert dashboard._engine_profile_selector_axis.get_visible()
-    assert dashboard._engine_profile_selector.active
-
-    dashboard._on_plant_panel(None)
-
-    assert not dashboard._plant_selector_axis.get_visible()
-    assert not dashboard._plant_model_selector.active
-    assert not dashboard._engine_profile_selector_axis.get_visible()
-    assert not dashboard._engine_profile_selector.active
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_selects_engine_profile_and_displays_evidence_level() -> None:
-    dashboard = LiveEngineDashboard()
-
-    dashboard._on_plant_panel(None)
-    dashboard._on_engine_profile_selected("JetCat P1000-PRO")
-
-    assert dashboard.dashboard_simulation.selected_engine_profile_id == (
-        "jetcat-p1000-pro"
-    )
-    assert "JetCat P1000-PRO" in dashboard._plant_summary_text.get_text()
-    assert "public-data grey-box" in dashboard._plant_summary_text.get_text()
-    assert "matching FADEC calibration" in (
-        dashboard._plant_feedback_text.get_text()
-    )
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_axes_follow_selected_engine_profile_and_egt_limits() -> None:
-    dashboard = LiveEngineDashboard()
-
-    dashboard._on_engine_profile_selected("JetCat P1000-PRO")
-    speed_axis, egt_axis, fuel_axis, thrust_axis = dashboard._plot_axes
-
-    assert speed_axis.get_ylim() == pytest.approx((0.0, 75_000.0))
-    assert egt_axis.get_ylim() == pytest.approx((0.0, 800.0))
-    assert thrust_axis.get_ylim() == pytest.approx((0.0, 1_250.0))
-    assert fuel_axis.get_ylim() == pytest.approx((-0.05, 1.05))
-    assert dashboard._egt_intervention_line.get_ydata() == pytest.approx(
-        (700.0, 700.0)
-    )
-    assert dashboard._egt_maximum_line.get_ydata() == pytest.approx(
-        (720.0, 720.0)
-    )
-
-    dashboard._on_engine_profile_selected("ADW B350STG (provisional)")
-
-    assert speed_axis.get_ylim() == pytest.approx((0.0, 125_000.0))
-    assert egt_axis.get_ylim() == pytest.approx((0.0, 850.0))
-    assert thrust_axis.get_ylim() == pytest.approx((0.0, 400.0))
-    assert dashboard._egt_intervention_line.get_ydata() == pytest.approx(
-        (740.0, 740.0)
-    )
-    assert dashboard._egt_maximum_line.get_ydata() == pytest.approx(
-        (760.0, 760.0)
-    )
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_axes_expand_for_outliers_and_negative_fault_values() -> None:
-    dashboard = LiveEngineDashboard()
-    snapshot = replace(
-        dashboard.dashboard_simulation.get_latest_snapshot(),
-        simulation_time_s=1.0,
-        speed_setpoint_rpm=220_000.0,
-        rotor_speed_rpm=225_000.0,
-        measured_rotor_speed_rpm=250_000.0,
-        validated_rotor_speed_rpm=None,
-        exhaust_temperature_c=1_200.0,
-        measured_exhaust_temperature_c=-200.0,
-        validated_exhaust_temperature_c=None,
-        estimated_thrust_n=2_000.0,
-    )
-    dashboard.dashboard_simulation.history.clear()
-    dashboard.dashboard_simulation.history.append(snapshot)
-
-    dashboard._refresh_dashboard(snapshot)
-
-    speed_axis, egt_axis, _fuel_axis, thrust_axis = dashboard._plot_axes
-    assert speed_axis.get_ylim()[1] > 250_000.0
-    assert egt_axis.get_ylim()[0] < -200.0
-    assert egt_axis.get_ylim()[1] > 1_200.0
-    assert thrust_axis.get_ylim()[1] > 2_000.0
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_plant_selection_rejection_is_visible_while_running() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard.dashboard_simulation.controls.request_startup()
-    dashboard.advance_and_refresh(0.01)
-
-    dashboard._on_plant_selected("PathSim nonlinear grey-box v1")
-
-    assert dashboard.dashboard_simulation.get_latest_snapshot().plant_model_id == (
-        "first_order"
-    )
-    assert "Selection rejected" in dashboard._plant_feedback_text.get_text()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_timing_panel_displays_read_only_diagnostics() -> None:
-    dashboard = LiveEngineDashboard()
-
-    dashboard._on_timing_panel(None)
-
-    assert dashboard._timing_panel_axis.get_visible()
-    assert "nominal-multirate" in dashboard._timing_summary_text.get_text()
-    assert "TASK" in dashboard._timing_table_text.get_text()
-    assert "plant" in dashboard._timing_table_text.get_text()
-    assert "controller" in dashboard._timing_table_text.get_text()
-    assert dashboard._timing_instruction_text.get_text() == (
-        "Configure scheduler presets in simulation/scheduling/presets.py"
-    )
-    assert not hasattr(dashboard, "_timing_preset_selector")
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_spacing_separates_labels_events_and_left_panels() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard.figure.canvas.draw()
-
-    panel_right = dashboard.figure.transFigure.transform((0.363, 0.0))[0]
-    assert all(
-        axis.yaxis.label.get_window_extent().x0 > panel_right
-        for axis in dashboard._plot_axes
-    )
-    assert (
-        dashboard._telemetry_text.get_window_extent().y0
-        > dashboard._transition_text.get_window_extent().y1
-    )
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_saves_final_figure(tmp_path: Path) -> None:
-    result_path = tmp_path / "dashboard.png"
-    dashboard = LiveEngineDashboard(result_path=result_path)
-    dashboard.advance_and_refresh(elapsed_wall_time_s=0.02)
-
-    dashboard.save_figure()
-
-    assert result_path.is_file()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_displays_unavailable_faulted_measurement() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard.dashboard_simulation.coordinator.inject_sensor_fault(
-        SensorChannel.EXHAUST_TEMPERATURE,
-        DropoutSensorFault(),
-    )
-
-    snapshot = dashboard.advance_and_refresh(elapsed_wall_time_s=0.02)
-
-    assert snapshot.measured_exhaust_temperature_c is None
-    assert "EGT health INVALID" in dashboard._telemetry_text.get_text()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_compacts_extreme_fault_values_inside_status_card() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard._fault_channel_selector.set_active(1)
-    dashboard._fault_type_selector.set_active(3)
-    dashboard._fault_value_text_box.set_val("1e300")
-    dashboard._on_inject_sensor_fault(None)
-
-    dashboard.advance_and_refresh(0.10)
-    dashboard.figure.canvas.draw()
-
-    telemetry = dashboard._telemetry_text.get_text()
-    telemetry_bounds = dashboard._telemetry_text.get_window_extent()
-    status_content_right = dashboard.figure.transFigure.transform(
-        (0.355, 0.0)
-    )[0]
-    assert "1.00e+300" in telemetry
-    assert telemetry_bounds.x1 <= status_content_right
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_exposes_every_sensor_fault_type() -> None:
-    dashboard = LiveEngineDashboard()
-
-    channel_labels = tuple(
-        label.get_text() for label in dashboard._fault_channel_selector.labels
-    )
-    fault_labels = tuple(
-        label.get_text() for label in dashboard._fault_type_selector.labels
-    )
-
-    assert channel_labels == ("Rotor speed", "EGT")
-    assert fault_labels == (
+    assert not p.tasks.model.flags(p.tasks.model.index(0, 0)) & Qt.ItemIsEditable
+    p.tasks.query.setText("plant")
+    assert p.tasks.proxy.rowCount() == 1
+    activate(p.scheduler, (p.scheduler.currentIndex() + 1) % p.scheduler.count())
+    settle(qtbot, p)
+    assert p.scheduler.currentText() == p.frame.timing.preset_name
+
+
+def test_dashboard_spacing_separates_labels_events_and_left_panels(dashboard):
+    a, b = dashboard.panes.widget(0), dashboard.panes.widget(1)
+    assert a.geometry().right() < b.geometry().left()
+    assert dashboard.tabs.geometry().bottom() < dashboard.record_panel.geometry().top()
+
+
+def test_dashboard_saves_final_figure(tmp_path, qtbot, settings):
+    path = tmp_path / "dashboard.png"
+    view = LiveEngineDashboard(result_path=path, settings=settings)
+    qtbot.addWidget(view)
+    view.show()
+    qtbot.waitUntil(lambda: view.live.frame is not None and view.live.frame.playing)
+    assert view.stack.currentWidget() == view.live
+    view.save_figure()
+    assert path.read_bytes().startswith(b"\x89PNG")
+    with pytest.raises(FileExistsError):
+        view.save_figure()
+    view.close(save_result=False)
+    qtbot.waitUntil(lambda: view.closing)
+
+
+def test_dashboard_displays_unavailable_faulted_measurement(dashboard, qtbot):
+    p = dashboard
+    inject(qtbot, p, 2)
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0)
+    assert p.frame.snapshot.measured_exhaust_temperature_c is None
+    assert p.sensor_labels["Measured", 2].text() == "—"
+    assert p.sensor_labels["Health", 2].text() == "INVALID"
+
+
+def test_dashboard_compacts_extreme_fault_values_inside_status_card(dashboard, qtbot):
+    p = dashboard
+    inject(qtbot, p, 3, "1e300")
+    p.tabs.setCurrentIndex(0)
+    p.play.click()
+    label = p.sensor_labels["Measured", 2]
+    qtbot.waitUntil(lambda: label.text() == "1.00e+300")
+    assert label.fontMetrics().horizontalAdvance(label.text()) <= label.width()
+
+
+def test_dashboard_exposes_every_sensor_fault_type(dashboard):
+    p = dashboard
+    assert [p.channel.itemText(i) for i in range(p.channel.count())] == [
+        "Rotor speed",
+        "EGT",
+    ]
+    assert [p.fault_kind.itemText(i) for i in range(p.fault_kind.count())] == [
         "Bias",
         "Stuck",
         "Dropout",
         "Forced value",
         "Noise",
         "Drift",
+    ]
+
+
+def test_dashboard_widgets_inject_and_replace_a_selected_fault(dashboard, qtbot):
+    p = dashboard
+    messages = []
+    p.logged.connect(lambda m, _: messages.append(m))
+    inject(qtbot, p, 0, "25")
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0)
+    assert p.frame.snapshot.exhaust_temperature_fault_parameters
+    assert 25 in dict(p.frame.snapshot.exhaust_temperature_fault_parameters).values()
+    inject(qtbot, p, 3, "1000")
+    qtbot.waitUntil(lambda: p.frame.snapshot.measured_exhaust_temperature_c == 1000)
+    assert "Injected EGT sensor" in messages[-1]
+
+
+def test_dashboard_clear_channel_exposes_validation_recovery(dashboard, qtbot):
+    p = dashboard
+    messages = []
+    p.logged.connect(lambda m, _: messages.append(m))
+    inject(qtbot, p, 2)
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0)
+    assert p.frame.snapshot.exhaust_temperature_health == ChannelHealth.INVALID
+    p.clear.click()
+    qtbot.waitUntil(
+        lambda: p.frame.snapshot.exhaust_temperature_health == ChannelHealth.VALID
     )
-    dashboard.close(save_result=False)
+    assert "recovery in progress" in messages[-1]
+    assert any("SUSPECT" in str(e) for e in p.frame.events)
 
 
-def test_dashboard_widgets_inject_and_replace_a_selected_fault() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard._fault_channel_selector.set_active(1)
-    dashboard._fault_value_text_box.set_val("25")
-
-    dashboard._on_inject_sensor_fault(None)
-
-    injector = dashboard.dashboard_simulation.coordinator.sensor_fault_injector
-    assert injector.active_fault(
-        SensorChannel.EXHAUST_TEMPERATURE
-    ) == BiasSensorFault(offset=25.0)
-
-    dashboard._fault_type_selector.set_active(3)
-    dashboard._fault_value_text_box.set_val("1000")
-    dashboard._on_inject_sensor_fault(None)
-
-    assert injector.active_fault(
-        SensorChannel.EXHAUST_TEMPERATURE
-    ) == ForcedValueSensorFault(value=1000.0)
-    assert "Injected EGT sensor" in dashboard._fault_feedback_text.get_text()
-    dashboard.close(save_result=False)
+def test_dashboard_clear_all_removes_faults_from_both_channels(dashboard, qtbot):
+    p = dashboard
+    inject(qtbot, p, 0, "25")
+    inject(qtbot, p, 0, "500", 0)
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.rotor_speed_fault != "none")
+    assert p.frame.snapshot.exhaust_temperature_fault != "none"
+    p.clear_all.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.rotor_speed_fault == "none")
+    assert p.frame.snapshot.exhaust_temperature_fault == "none"
 
 
-def test_dashboard_clear_channel_exposes_validation_recovery() -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard._fault_channel_selector.set_active(1)
-    dashboard._fault_type_selector.set_active(2)
-    dashboard._on_inject_sensor_fault(None)
-    faulted_snapshot = dashboard.advance_and_refresh(0.01)
-
-    assert faulted_snapshot.exhaust_temperature_health is ChannelHealth.INVALID
-
-    dashboard._on_clear_sensor_fault(None)
-    recovering_snapshot = dashboard.advance_and_refresh(0.01)
-    recovered_snapshot = dashboard.advance_and_refresh(0.20)
-
-    assert recovering_snapshot.exhaust_temperature_health is ChannelHealth.SUSPECT
-    assert recovered_snapshot.exhaust_temperature_health is ChannelHealth.VALID
-    assert "recovery in progress" in dashboard._fault_feedback_text.get_text()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_clear_all_removes_faults_from_both_channels() -> None:
-    dashboard = LiveEngineDashboard()
-    fault_controls = dashboard.dashboard_simulation.sensor_fault_controls
-    coordinator = dashboard.dashboard_simulation.coordinator
-    fault_controls.inject(coordinator)
-    fault_controls.select_channel(SensorChannel.EXHAUST_TEMPERATURE)
-    fault_controls.inject(coordinator)
-
-    dashboard._on_clear_all_sensor_faults(None)
-
-    assert all(
-        not coordinator.sensor_fault_injector.is_active(channel)
-        for channel in SensorChannel
-    )
-    assert "Cleared all" in dashboard._fault_feedback_text.get_text()
-    dashboard.close(save_result=False)
-
-
-@pytest.mark.parametrize("invalid_value", ["not-a-number", "nan"])
+@pytest.mark.parametrize("invalid", ["not-a-number", "nan"])
 def test_dashboard_reports_invalid_fault_input_without_raising(
-    invalid_value: str,
-) -> None:
-    dashboard = LiveEngineDashboard()
-    dashboard._fault_value_text_box.set_val(invalid_value)
+    dashboard, qtbot, invalid
+):
+    inject(qtbot, dashboard, 0, invalid)
+    assert dashboard.value.property("invalid")
+    assert dashboard.notice.text().startswith("Invalid fault input:")
 
-    dashboard._on_inject_sensor_fault(None)
 
-    assert dashboard._fault_feedback_text.get_text().startswith(
-        "Invalid fault input:"
+def test_dashboard_starts_and_stops_named_recording(recording_dashboard, qtbot):
+    p = recording_dashboard
+    p.run_name.setText("dashboard test")
+    p.record.click()
+    settle(qtbot, p)
+    assert "dashboard_test" in p.frame.recording_path
+    assert p.frame.recording and p.record.text() == "Stop rec"
+    p.play.click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s >= 0.12)
+    p.record.click()
+    settle(qtbot, p)
+    assert not p.frame.recording and p.inspect.isEnabled()
+    directory = Path(p.frame.recording_path)
+    with (directory / "events.csv").open() as f:
+        health = [
+            e for e in csv.DictReader(f) if e["event_type"] == "SENSOR_HEALTH_CHANGED"
+        ]
+    assert len(health) == 2
+    assert all(
+        json.loads(e["old_value"]) == "INVALID"
+        and json.loads(e["new_value"]) == "VALID"
+        for e in health
     )
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_starts_and_stops_named_recording(tmp_path: Path) -> None:
-    dashboard = _recording_dashboard(tmp_path)
-    dashboard._recording_run_name_text_box.set_val("dashboard test")
-
-    dashboard._on_start_recording(None)
-    dashboard.advance_and_refresh(0.12)
-
-    service = dashboard.dashboard_simulation.service
-    active_status = service.get_recording_status()
-    assert active_status is not None
-    assert service.recorder.is_recording
-    assert active_status.run_name == "dashboard_test"
-    assert dashboard._recording_status_text.get_text().startswith("● REC")
-
-    dashboard._on_stop_recording(None)
-
-    final_status = service.get_recording_status()
-    assert final_status is not None
-    assert service.recorder.is_recording is False
-    assert final_status.telemetry_sample_count == 4
-    assert final_status.event_count == 3
-    assert dashboard._recording_status_text.get_text().startswith("SAVED")
-    assert (final_status.run_directory / "telemetry.csv").is_file()
-    assert (final_status.run_directory / "events.csv").is_file()
-    dashboard.close(save_result=False)
+    with (directory / "telemetry.csv").open() as f:
+        assert len(list(csv.DictReader(f))) >= 3
+    with qtbot.waitSignal(p.recordingReady) as observed:
+        p.inspect.click()
+    assert observed.args == [directory]
 
 
 def test_dashboard_reports_duplicate_recording_start_without_crashing(
-    tmp_path: Path,
-) -> None:
-    dashboard = _recording_dashboard(tmp_path)
-    dashboard._on_start_recording(None)
-
-    dashboard._on_start_recording(None)
-
-    assert "already active" in dashboard._transition_text.get_text()
-    dashboard.close(save_result=False)
-
-
-def test_dashboard_close_finalizes_active_recording(tmp_path: Path) -> None:
-    dashboard = _recording_dashboard(tmp_path)
-    dashboard._on_start_recording(None)
-    service = dashboard.dashboard_simulation.service
-    run_directory = service.recorder.current_run_directory
-    assert run_directory is not None
-
-    dashboard.close(save_result=False)
-
-    with (run_directory / "metadata.json").open(encoding="utf-8") as file:
-        metadata = json.load(file)
-    assert service.recorder.is_recording is False
-    assert metadata["completion_status"] == "complete"
+    recording_dashboard, qtbot
+):
+    p = recording_dashboard
+    p.record.click()
+    settle(qtbot, p)
+    p.send("record", "duplicate")
+    settle(qtbot, p)
+    assert "already active" in p.notice.text()
 
 
-def test_dashboard_runs_scenario_live_and_restores_manual_controls(
-    tmp_path: Path,
-) -> None:
-    dashboard = _scenario_dashboard(tmp_path)
-
-    dashboard._on_mode_switch(None)
-
-    assert dashboard.dashboard_simulation.scenario_mode_active
-    assert dashboard._mode_switch_button.label.get_text().startswith("RUNNER")
-    assert dashboard._scenario_dropdown_button.active
-    assert dashboard._throttle_slider.active is False
-
-    dashboard._on_scenario_dropdown(None)
-
-    assert dashboard._scenario_dropdown_axis.get_visible()
-    assert dashboard._scenario_dropdown_labels == (
-        "SCN-DASHBOARD-TEST | dashboard test",
-    )
-    dashboard._scenario_dropdown_selector.set_active(0)
-    assert dashboard._scenario_dropdown_axis.get_visible() is False
-    assert dashboard._scenario_dropdown_selector._useblit is False
+def test_dashboard_close_finalizes_active_recording(recording_dashboard, qtbot):
+    p = recording_dashboard
+    p.record.click()
+    settle(qtbot, p)
+    directory = Path(p.frame.recording_path)
+    p.session.requestInterruption()
+    assert p.session.wait(5000)
     assert (
-        dashboard._scenario_dropdown_selector._buttons.get_animated()
-        is False
+        json.loads((directory / "metadata.json").read_text())["completion_status"]
+        == "complete"
     )
 
-    dashboard._on_run_scenario(None)
 
-    assert dashboard.dashboard_simulation.scenario_is_running
-    assert dashboard._scenario_progress_text.get_text().startswith("RUN")
-    assert dashboard._throttle_slider.active is False
-    assert dashboard._start_button.active is False
+def scenario(tmp_path, delay):
+    return Scenario(
+        scenario_id="SCN-DASHBOARD-TEST",
+        name="dashboard_test",
+        description="Short deterministic dashboard scenario.",
+        max_duration_s=delay + 0.1,
+        time_step_s=0.01,
+        actions=(
+            AddMarkerAction(
+                action_id="complete",
+                description="Complete procedure",
+                trigger=AtTimeTrigger(delay),
+                marker_text="dashboard scenario complete",
+            ),
+        ),
+        requirements=(),
+        configuration_overrides=(("artifact_base_directory", str(tmp_path)),),
+    )
 
-    dashboard.advance_and_refresh(0.03)
 
-    result = dashboard.dashboard_simulation.scenario_result
-    assert result is not None
-    assert dashboard._scenario_progress_text.get_text().startswith("PASS")
-    assert dashboard._recording_status_text.get_text() == "SCN SAVED"
-    assert dashboard._throttle_slider.active is False
-    assert result.report_path is not None
-    assert result.report_path.is_file()
-
-    dashboard._on_mode_switch(None)
-
-    assert dashboard._scenario_progress_text.get_text() == "MANUAL CONTROL"
-    assert dashboard._throttle_slider.active
-    assert dashboard._start_button.active
-    dashboard.close(save_result=False)
+@pytest.mark.parametrize("cancel", [False, True])
+def test_dashboard_runs_scenario_live_and_restores_manual_controls(
+    tmp_path, create_dashboard, qtbot, monkeypatch, cancel
+):
+    p = create_dashboard(
+        DashboardSimulation(scenarios=(scenario(tmp_path, 10.0 if cancel else 0.02),))
+    )
+    p.mode.setCurrentIndex(1)
+    settle(qtbot, p)
+    assert p.scenario.isVisible() and not p.throttle.isEnabled()
+    p.run_button.click()
+    settle(qtbot, p)
+    if cancel:
+        assert not p.mode.isEnabled()
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+        p.cancel.click()
+    qtbot.waitUntil(lambda: p.frame.result is not None)
+    assert p.frame.result.report_path.is_file()
+    assert not p.frame.playing
+    assert (
+        "CANCELLED" in p.scenario_detail.text()
+        if cancel
+        else "INCOMPLETE" in p.scenario_detail.text()
+    )
+    assert p.inspect.isEnabled()
+    p.mode.setCurrentIndex(0)
+    settle(qtbot, p)
+    assert p.engine_buttons[0].isEnabled() and p.throttle.isEnabled()
+    assert p.frame.progress is None

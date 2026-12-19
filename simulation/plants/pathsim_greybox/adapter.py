@@ -112,10 +112,12 @@ class PathSimEngineAdapter:
                     raise PlantSimulationError(
                         "PathSim RK4 reported an unsuccessful fixed step"
                     )
-                constrained = constrain_state(
-                    self.state,
-                    self.configuration,
-                )
+                raw = self.state
+                constrained = constrain_state(raw, self.configuration)
+                if constrained != raw:
+                    for field in ("effective_fuel", "normalized_speed", "gas_temperature_c"):
+                        if getattr(raw, field) != getattr(constrained, field):
+                            self.guards.setdefault(f"{field}_clip", self.time_s)
                 self._system.state = _state_to_array(constrained)
                 maximum_error = max(maximum_error, float(error_indicator))
                 interval_evaluations += int(evaluations)
@@ -160,6 +162,8 @@ class PathSimEngineAdapter:
     def _build_simulation(self) -> None:
         """Construct one vector-valued dynamic system with classical RK4."""
 
+        self.guards: dict[str, float] = {}
+        self.saturations: dict[str, float] = {}
         self._system = DynamicalSystem(
             func_dyn=self._state_derivative,
             func_alg=_state_output,
@@ -187,6 +191,8 @@ class PathSimEngineAdapter:
             _array_to_state(state),
             self._inputs,
             self.configuration,
+            guard=lambda code: self.guards.setdefault(code, float(_time_s)),
+            saturation=lambda code: self.saturations.setdefault(code, float(_time_s)),
         )
         return _state_to_array(derivative)
 

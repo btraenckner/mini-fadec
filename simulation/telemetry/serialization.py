@@ -114,6 +114,8 @@ TELEMETRY_FIELDS = (
     "plant_compressor_load",
     "plant_friction_load",
     "plant_equilibrium_temperature_c",
+    "numerical_guards",
+    "saturations",
 )
 
 _PATHSIM_TELEMETRY_ATTRIBUTES = {

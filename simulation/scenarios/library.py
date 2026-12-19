@@ -200,6 +200,21 @@ def normal_lifecycle_scenario() -> Scenario:
     requirements = (
         _requirement(
             "REQ-NORMAL-STATE-SEQUENCE",
+            "The normal start sequence shall progress from OFF to IDLE in order.",
+            RequirementCategory.STATE_SEQUENCE,
+            StateSequenceRequirementEvaluator(
+                (
+                    EngineOperatingState.OFF,
+                    EngineOperatingState.CRANKING,
+                    EngineOperatingState.IGNITION,
+                    EngineOperatingState.IDLE,
+                ),
+                prefix_only=True,
+            ),
+            RequirementCriticality.CRITICAL,
+        ),
+        _requirement(
+            "REQ-NORMAL-LIFECYCLE-SEQUENCE",
             "The normal lifecycle shall follow the expected state sequence.",
             RequirementCategory.STATE_SEQUENCE,
             StateSequenceRequirementEvaluator(
@@ -340,7 +355,7 @@ def large_throttle_step_scenario() -> Scenario:
         ),
         _requirement(
             "REQ-TRANSIENT-ACCEL-LIMIT",
-            "Estimated rotor acceleration shall remain below 22,500 rpm/s.",
+            "Estimated acceleration shall remain within the calibrated hard limit plus 2,500 rpm/s.",
             RequirementCategory.TRANSIENT,
             AccelerationLimitRequirementEvaluator(
                 maximum_acceleration_rpm_per_s=20_000.0,
@@ -356,6 +371,7 @@ def large_throttle_step_scenario() -> Scenario:
                 reference_action_id="large_throttle_step",
                 signal=NumericSignal.VALIDATED_ROTOR_SPEED_RPM,
                 maximum_overshoot_percent=3.0,
+                strict=True,
                 evaluation_duration_s=8.0,
             ),
         ),

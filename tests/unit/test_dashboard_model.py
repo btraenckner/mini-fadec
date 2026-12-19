@@ -267,7 +267,7 @@ def test_dashboard_runs_selected_scenario_and_restores_manual_mode(
     )
     assert dashboard_simulation.scenario_result is not None
     assert dashboard_simulation.scenario_result.overall_status is (
-        ScenarioOverallStatus.PASS
+        ScenarioOverallStatus.INCOMPLETE
     )
     assert dashboard_simulation.scenario_progress.current_simulation_time_s == (
         pytest.approx(0.02)

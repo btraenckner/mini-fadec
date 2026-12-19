@@ -141,6 +141,9 @@ def test_status_displays_raw_validated_and_health_telemetry() -> None:
     simulation = InteractiveEngineSimulation(output_stream=output_stream)
 
     simulation._print_status(simulation.coordinator.snapshot)
+    assert "raw=unavailable" in output_stream.getvalue()
+    assert "validated=unavailable" in output_stream.getvalue()
+    simulation._print_status(simulation.coordinator.step_one_tick())
 
     status_text = output_stream.getvalue()
     assert "Rotor speed: truth=" in status_text

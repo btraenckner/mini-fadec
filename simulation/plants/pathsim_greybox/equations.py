@@ -1,6 +1,7 @@
 """Inspectable equations for the educational nonlinear grey-box plant."""
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from simulation.core.types import EngineOutputs
@@ -46,11 +47,16 @@ def calculate_state_derivative(
     state: GreyBoxStateVector,
     inputs: GreyBoxInputs,
     parameters: PathSimGreyBoxConfig,
+    *,
+    guard: Callable[[str], object] | None = None,
+    saturation: Callable[[str], object] | None = None,
 ) -> GreyBoxStateVector:
     """Return the fuel, normalized-spool, and thermal state derivatives."""
 
     validate_state_and_inputs(state, inputs)
-    terms = calculate_algebraic_terms(state, inputs, parameters)
+    terms = calculate_algebraic_terms(
+        state, inputs, parameters, guard=guard, saturation=saturation
+    )
     fuel_derivative = (
         terms.commanded_fuel - state.effective_fuel
     ) / parameters.fuel_time_constant_s
@@ -65,21 +71,35 @@ def calculate_state_derivative(
         terms.equilibrium_temperature_c - state.gas_temperature_c
     ) / parameters.thermal_time_constant_s
 
+    # RK stages can leave the domain even if the final substep lands inside it.
+    if guard is not None:
+        if not 0.0 <= state.effective_fuel <= 1.0:
+            guard("fuel_stage")
+        if not 0.0 <= state.normalized_speed <= parameters.maximum_normalized_speed:
+            guard("speed_stage")
+        if state.gas_temperature_c < parameters.minimum_gas_temperature_c:
+            guard("temperature_stage")
     if state.effective_fuel <= 0.0 and fuel_derivative < 0.0:
         fuel_derivative = 0.0
     if state.effective_fuel >= 1.0 and fuel_derivative > 0.0:
         fuel_derivative = 0.0
     if state.normalized_speed <= 0.0 and speed_derivative < 0.0:
+        if guard is not None:
+            guard("speed_derivative")
         speed_derivative = 0.0
     if (
         state.normalized_speed >= parameters.maximum_normalized_speed
         and speed_derivative > 0.0
     ):
+        if guard is not None:
+            guard("speed_derivative")
         speed_derivative = 0.0
     if (
         state.gas_temperature_c <= parameters.minimum_gas_temperature_c
         and temperature_derivative < 0.0
     ):
+        if guard is not None:
+            guard("temperature_derivative")
         temperature_derivative = 0.0
 
     derivative = GreyBoxStateVector(
@@ -95,6 +115,9 @@ def calculate_algebraic_terms(
     state: GreyBoxStateVector,
     inputs: GreyBoxInputs,
     parameters: PathSimGreyBoxConfig,
+    *,
+    guard: Callable[[str], object] | None = None,
+    saturation: Callable[[str], object] | None = None,
 ) -> GreyBoxAlgebraicTerms:
     """Calculate the documented torque, combustion, temperature, and thrust terms."""
 
@@ -137,6 +160,19 @@ def calculate_algebraic_terms(
         + combustion_temperature_rise_c
         - parameters.speed_temperature_cooling_gain_c * nonnegative_speed,
     )
+    if guard is not None and (
+        inputs.ambient_temperature_c + combustion_temperature_rise_c
+        - parameters.speed_temperature_cooling_gain_c * nonnegative_speed
+        < parameters.minimum_gas_temperature_c
+    ):
+        guard("equilibrium_floor")
+    if saturation is not None:
+        if combustion_temperature_rise_c < unbounded_combustion_temperature_rise_c:
+            saturation("temperature_rise_cap")
+        if not 0.5 <= inputs.ambient_pressure_pa / 101_325.0 <= 1.2:
+            saturation("thrust_pressure_clamp")
+        if not 0 <= inputs.fuel_command <= 1:
+            saturation("command_clamp")
     thrust_n = calculate_thrust_n(state, inputs, parameters)
     terms = GreyBoxAlgebraicTerms(
         commanded_fuel=commanded_fuel,
