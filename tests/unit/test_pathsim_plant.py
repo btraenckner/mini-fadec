@@ -68,6 +68,34 @@ def test_one_call_advances_exactly_one_requested_interval() -> None:
     assert diagnostics.pathsim.internal_substep_count == 4
 
 
+def test_compensated_clock_supports_variable_intervals_and_reset():
+    plant = PathSimGreyBoxEngineModel(
+        PathSimGreyBoxConfig(solver=PathSimSolverConfig(internal_substep_count=3))
+    )
+    intervals = [0.001, 0.002, 0.005] * 100
+    for dt in intervals:
+        plant.step(_starter_command(), AMBIENT, dt)
+    assert plant.get_diagnostics().model_time_s == math.fsum(intervals)
+    plant.reset(ambient=AMBIENT)
+    plant.step(_starter_command(), AMBIENT, 0.001)
+    assert plant.get_diagnostics().model_time_s == 0.001
+
+
+@pytest.mark.parametrize("advance", [0.0, 0.002, math.nan, math.inf])
+def test_solver_timing_fault_is_detected_before_clock_correction(monkeypatch, advance):
+    plant = PathSimGreyBoxEngineModel()
+    solver = plant._adapter._simulation
+
+    def bad_step(*args, **kwargs):
+        solver.time += advance
+        return True, 0.0, 1.0, 1, 0
+
+    monkeypatch.setattr(solver, "timestep", bad_step)
+    with pytest.raises(PlantSimulationError, match="PathSim time mismatch"):
+        plant.step(_starter_command(), AMBIENT, 0.001)
+    assert not plant.get_diagnostics().pathsim.latest_integration_success
+
+
 def test_explicit_internal_step_must_exactly_match_requested_interval() -> None:
     plant = PathSimGreyBoxEngineModel(
         PathSimGreyBoxConfig(

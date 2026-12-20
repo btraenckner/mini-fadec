@@ -363,6 +363,49 @@ def test_dashboard_reports_duplicate_recording_start_without_crashing(
     assert "already active" in p.notice.text()
 
 
+@pytest.mark.parametrize("advance", ["step", "play"])
+def test_failed_live_plant_can_restart_in_place(
+    recording_dashboard, qtbot, monkeypatch, advance
+):
+    p = recording_dashboard
+    activate(p.scheduler, p.scheduler.findData("slow-controller"))
+    settle(qtbot, p)
+    p.throttle.setValue(70)
+    inject(qtbot, p, 0, "25")
+    p.record.click()
+    settle(qtbot, p)
+    assert p.frame.recording
+    directory = Path(p.frame.recording_path)
+    solver = p.session.sim.coordinator.engine_model._adapter._simulation
+    # A solver reporting success without advancing is a real clock fault.
+    monkeypatch.setattr(solver, "timestep", lambda *a, **kw: (True, 0.0, 1, 1, 0))
+    getattr(p, advance).click()
+    qtbot.waitUntil(lambda: p.frame.restart_required and not p.pending)
+    assert "PathSim time mismatch" in p.notice.text()
+    assert not p.frame.recording and not p.frame.playing
+    assert p.frame.summary.completion_status == "incomplete"
+    assert p.inspect.isEnabled() and not p.step.isEnabled()
+    assert p.status.text() == "ERROR"
+    assert p.play.text() == "Restart sim"
+
+    p.play.click()
+    settle(qtbot, p)
+    assert p.session.isRunning() and not p.frame.restart_required
+    assert not p.frame.playing and not p.notice.isVisible()
+    assert p.frame.snapshot.simulation_time_s == 0
+    assert p.frame.snapshot.operating_state.value == "OFF"
+    assert p.frame.snapshot.scheduler_preset == "slow-controller"
+    assert p.frame.sensor_faults == ("none", "none")
+    assert p.throttle.value() == 0 and p.demand.text() == "0 %"
+    assert list(p.frame.history["times_s"]) == [0]
+    assert p.frame.summary.completion_status == "incomplete"
+    assert Path(p.frame.recording_path) == directory
+    p.engine_buttons[0].click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.simulation_time_s > 0.02)
+    assert p.frame.snapshot.operating_state.value == "CRANKING"
+    assert p.frame.snapshot.throttle_demand == 0
+
+
 def test_dashboard_close_finalizes_active_recording(recording_dashboard, qtbot):
     p = recording_dashboard
     p.record.click()

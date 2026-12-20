@@ -1,5 +1,6 @@
 """Narrow PathSim 0.24 adapter for exact fixed-step plant integration."""
 
+import math
 from dataclasses import dataclass
 from importlib.metadata import version
 
@@ -98,6 +99,7 @@ class PathSimEngineAdapter:
         interval_iterations = 0
         try:
             for _ in range(substep_count):
+                previous = self.time_s
                 (
                     success,
                     error_indicator,
@@ -111,6 +113,19 @@ class PathSimEngineAdapter:
                 if not success:
                     raise PlantSimulationError(
                         "PathSim RK4 reported an unsuccessful fixed step"
+                    )
+                # Check the solver's actual advance before correcting roundoff.
+                # Comparing one fixed step avoids accumulating clock error.
+                observed = self.time_s
+                expected = previous + substep_s
+                if (
+                    not math.isfinite(observed)
+                    or observed <= previous
+                    or abs(observed - expected) > math.ulp(expected)
+                ):
+                    raise PlantSimulationError(
+                        f"PathSim time mismatch: expected {expected:.12f} s, "
+                        f"observed {observed:.12f} s"
                     )
                 raw = self.state
                 constrained = constrain_state(raw, self.configuration)
@@ -131,14 +146,14 @@ class PathSimEngineAdapter:
                 f"{type(error).__name__}: {error}"
             ) from error
 
-        expected_time_s = start_time_s + dt_s
-        tolerance_s = 1.0e-12 * max(1.0, abs(expected_time_s))
-        if abs(self.time_s - expected_time_s) > tolerance_s:
-            raise PlantSimulationError(
-                "PathSim time mismatch: "
-                f"expected {expected_time_s:.12f} s, "
-                f"observed {self.time_s:.12f} s"
-            )
+        # PathSim normally adds dt to a float on every step. Carry the lost
+        # low bits into the next interval (Kahan summation) to keep its clock
+        # aligned with integer scheduler ticks, even when intervals change.
+        # The RK4 integration above always uses the unmodified step size.
+        increment = dt_s - self._time_roundoff_s
+        end_time_s = start_time_s + increment
+        self._time_roundoff_s = (end_time_s - start_time_s) - increment
+        self._simulation.time = end_time_s
         self._total_solver_evaluations += interval_evaluations
         self._total_solver_iterations += interval_iterations
         return PathSimStepResult(
@@ -180,6 +195,7 @@ class PathSimEngineAdapter:
             diagnostics=True,
         )
         self._simulation.reset(time=0.0)
+        self._time_roundoff_s = 0.0
 
     def _state_derivative(
         self,

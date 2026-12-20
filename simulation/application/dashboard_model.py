@@ -451,6 +451,19 @@ class DashboardSimulation:
         self._scenario_progress: ScenarioProgress | None = None
         self._scenario_result: ScenarioResult | None = None
 
+    def restart_after_plant_error(self) -> None:
+        """Recover the manual demo without carrying over failed-run commands."""
+
+        if self.scenario_mode_active:
+            raise RuntimeError("Return to manual mode to restart the simulation.")
+        self.service.restart_after_plant_error()
+        self.coordinator = self.service.coordinator
+        self.controls.set_throttle(0.0)
+        self.controls.consume_request()
+        self._accumulated_time_s = 0.0
+        self.history.clear()
+        self.history.append(self.service.get_latest_snapshot())
+
     def advance(self, elapsed_wall_time_s: float) -> EngineSimulationSnapshot:
         """Advance fixed simulation steps represented by elapsed wall time."""
 

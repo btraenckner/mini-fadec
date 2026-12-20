@@ -135,6 +135,7 @@ class SimulationService:
             field_name="time_step_s",
         )
         self.recorder = recorder or RunRecorder()
+        self._plant_failed = False
         self.time_step_s = time_step_s
         self.scheduling_mode = scheduling_mode
 
@@ -254,6 +255,7 @@ class SimulationService:
     def step(self, time_step_s: float | None = None) -> SimulationSnapshot:
         """Advance an exact scheduler duration and consume queued commands."""
 
+        self._require_usable_plant()
         step_size_s = self.time_step_s if time_step_s is None else time_step_s
         request = self._consume_operation_request()
         try:
@@ -262,18 +264,39 @@ class SimulationService:
                 time_step_s=step_size_s,
             )
         except PlantSimulationError:
+            self._plant_failed = True
             self.stop_recording(completed=False)
             raise
 
     def step_one_tick(self) -> SimulationSnapshot:
         """Advance exactly one scheduler base tick through the shared path."""
 
+        self._require_usable_plant()
         self.coordinator.submit_request(self._consume_operation_request())
         try:
             return self.coordinator.step_one_tick()
         except PlantSimulationError:
+            self._plant_failed = True
             self.stop_recording(completed=False)
             raise
+
+    @property
+    def restart_required(self) -> bool:
+        """A failed plant release can leave a partially executed scheduler tick."""
+
+        return self._plant_failed
+
+    def _require_usable_plant(self) -> None:
+        if self._plant_failed:
+            raise PlantSimulationError("Restart the simulation after the plant error.")
+
+    def restart_after_plant_error(self) -> None:
+        """Start a fresh, stopped runtime with the failed run's configuration."""
+
+        if not self._plant_failed:
+            raise RuntimeError("The simulation has no plant failure to recover from.")
+        self.stop_recording(completed=False)
+        self._restart_runtime(self.coordinator.scheduler_config)
 
     @property
     def base_tick_s(self) -> float:
@@ -487,25 +510,7 @@ class SimulationService:
             self._emit_scheduler_rejection(message)
             raise RuntimeError(message)
         previous_preset = self.coordinator.scheduler_config.preset_name
-        self.coordinator.stop_scheduler()
-        if (
-            self.engine_definition is not None
-            and self.fadec_calibration is not None
-        ):
-            replacement = create_configured_coordinator(
-                self.engine_definition,
-                self.fadec_calibration,
-                scheduler_config=selected_config,
-                sensor_random_seed=self.sensor_random_seed,
-                ambient_conditions=self.coordinator.ambient_conditions,
-            )
-        else:
-            replacement = EngineSimulationCoordinator(
-                scheduler_config=selected_config,
-                plant_config=self.coordinator.plant_config,
-                ambient_conditions=self.coordinator.ambient_conditions,
-            )
-        self._attach_coordinator(replacement)
+        self._restart_runtime(selected_config)
         self.coordinator.event_log.emit(
             0.0,
             EventCategory.SYSTEM,
@@ -526,6 +531,26 @@ class SimulationService:
             new_value=selected_config.preset_name,
         )
         return selected_config
+
+    def _restart_runtime(self, scheduler: SchedulerConfig) -> None:
+        """Replace the scheduler, plant and controller together at time zero."""
+
+        if self.engine_definition is not None and self.fadec_calibration is not None:
+            replacement = create_configured_coordinator(
+                self.engine_definition,
+                self.fadec_calibration,
+                scheduler_config=scheduler,
+                sensor_random_seed=self.sensor_random_seed,
+                ambient_conditions=self.coordinator.ambient_conditions,
+            )
+        else:
+            replacement = EngineSimulationCoordinator(
+                scheduler_config=scheduler,
+                plant_config=self.coordinator.plant_config,
+                ambient_conditions=self.coordinator.ambient_conditions,
+            )
+        self.coordinator.stop_scheduler()
+        self._attach_coordinator(replacement)
 
     def _emit_plant_rejection(self, message: str) -> None:
         self.coordinator.event_log.emit(
@@ -556,6 +581,7 @@ class SimulationService:
         """Attach existing sinks and clear held application commands."""
 
         self.coordinator = coordinator
+        self._plant_failed = False
         self.coordinator.add_telemetry_sink(self.recorder)
         self.coordinator.event_log.add_sink(self.recorder)
         self._throttle_demand = 0.0
@@ -593,6 +619,7 @@ class SimulationService:
     def start_recording(self, run_name: str | None = None) -> Path:
         """Start one run recording and emit its first structured event."""
 
+        self._require_usable_plant()
         run_directory = self.recorder.start_recording(
             initial_snapshot=self.get_latest_snapshot(),
             metadata_context=self._metadata_context(),

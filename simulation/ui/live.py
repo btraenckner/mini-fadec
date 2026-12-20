@@ -6,7 +6,7 @@ from enum import Enum
 from math import isfinite
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFormLayout,
     QGridLayout,
@@ -438,7 +438,9 @@ class LivePage(Page):
         return w
 
     def toggle(self):
-        if self.frame:
+        if self.frame and self.frame.restart_required:
+            self.send("restart")
+        elif self.frame:
             self.send("play", not self.frame.playing)
 
     def change_mode(self):
@@ -511,6 +513,11 @@ class LivePage(Page):
             self.failure(message)
         elif name != "throttle":
             self.notice.hide()
+            if name == "restart":
+                with QSignalBlocker(self.throttle):
+                    self.throttle.setValue(0)
+                self.demand.setText("0 %")
+                self.charts.reset()
             if message:
                 self.logged.emit(message, False)
         self.refresh()
@@ -520,10 +527,12 @@ class LivePage(Page):
         manual = self.mode.currentData() == "manual"
         running = bool(f and f.progress and not f.result)
         rec = bool(f and f.recording)
-        ready = bool(f and not self.pending and self.session.isRunning())
+        available = bool(f and not self.pending and self.session.isRunning())
+        failed = bool(f and f.restart_required)
+        ready = available and not failed
         self.engine.setEnabled(ready and manual and not f.progress)
         self.mode.setEnabled(ready and not running and not rec)
-        allow_faults = bool(manual and f and not f.progress)
+        allow_faults = bool(manual and f and not f.progress and not failed)
         self.tabs.setTabEnabled(1, allow_faults)
         self.faults_button.setEnabled(allow_faults)
         self.step.setEnabled(ready and manual and not f.progress and not f.playing)
@@ -548,15 +557,23 @@ class LivePage(Page):
         )
         self.inspect.setEnabled(
             bool(
-                ready
+                available
                 and not rec
                 and not running
                 and (f.result and f.result.run_directory or f.recording_path)
             )
         )
-        self.play.setEnabled(ready and (running or manual and not f.progress))
-        self.play.setText("Pause" if f and f.playing else "Resume")
-        if not manual or (f and f.progress):
+        self.play.setEnabled(
+            available and (failed or running or manual and not f.progress)
+        )
+        play_action = "Pause" if f and f.playing else "Resume"
+        self.play.setText("Restart sim" if failed else play_action)
+        if failed:
+            reason = (
+                "Restart sim clears the failed simulation, history and faults. "
+                "Saved recordings are kept."
+            )
+        elif not manual or (f and f.progress):
             reason = (
                 "Return to manual control to change the engine or inject sensor faults."
             )
@@ -566,6 +583,7 @@ class LivePage(Page):
             reason = "Shut down the engine or reset a fault. Setup unlocks at OFF."
         else:
             reason = ""
+        self.play.setToolTip(reason if failed else "")
         self.setup_hint.setText(
             reason
             or "JetCat P1000-PRO · PathSim. Changing timing resets the simulation, history and faults."
@@ -582,7 +600,8 @@ class LivePage(Page):
         self.frame = f
         s = f.snapshot
         self.time.setText(f"{s.simulation_time_s:,.3f} s")
-        state(self.status, "RUNNING" if f.playing else "PAUSED")
+        playback = "RUNNING" if f.playing else "PAUSED"
+        state(self.status, "ERROR" if f.restart_required else playback)
         if not previous or previous.model is not f.model:
             self.metadata.setPlainText(
                 json.dumps(

@@ -305,7 +305,9 @@ class VerificationWorkbench(QMainWindow):
                 "LIVE    /    "
                 + (f.snapshot.plant_display_name if f else "Preparing simulation")
             )
-            if f and f.result:
+            if f and f.restart_required:
+                state(self.result, "ERROR")
+            elif f and f.result:
                 state(self.result, f.result.overall_status.value)
             elif f and f.progress:
                 state(self.result, "RUNNING" if f.playing else "PAUSED")

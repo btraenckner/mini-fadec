@@ -174,6 +174,18 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
   advancement and end recording before starting a campaign. Close the
   window normally to let the worker finish writing its files.
 
+## Recover a failed live simulation
+
+If a plant error stops manual simulation, the status changes to **ERROR**
+and **Restart sim** replaces **Resume**. Use **Inspect** to review any
+interrupted recording, which is marked incomplete. **Restart sim** keeps
+the recording and starts a fresh, paused session at zero seconds with
+the same timing and configuration. It clears the live traces, throttle,
+pending commands and injected faults. Select **Start** to run again.
+
+For a simulated engine **FAULT**, clear its cause, wait for the rotor to
+stop and use **Reset**. That sends a FADEC request inside the current run.
+
 ## Navigation and preferences
 
 Use Command on macOS and Ctrl on Linux or Windows. Number keys follow

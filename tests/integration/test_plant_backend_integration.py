@@ -144,6 +144,52 @@ def test_dashboard_refresh_does_not_step_pathsim() -> None:
     assert service.get_plant_diagnostics() == before
 
 
+def test_independent_scheduler_guard_rejects_one_tick_of_clock_skew():
+    service = create_application()
+    service.coordinator.engine_model._adapter._simulation.time += service.base_tick_s
+    with pytest.raises(PlantSimulationError, match="scheduler and plant time diverged"):
+        service.step_one_tick()
+    assert service.restart_required
+
+
+def test_live_fault_reset_and_restart_across_96_second_clock_boundary():
+    """Replay the long-running manual demo with the real 1 ms PathSim plant."""
+    demo = DashboardSimulation()
+    try:
+        demo.controls.request_startup()
+        for i in range(10_000):
+            if i == 500:
+                demo.controls.set_throttle(0.7)
+            if i == 8_500:
+                assert (
+                    demo.get_latest_snapshot().operating_state
+                    is EngineOperatingState.RUNNING
+                )
+                demo.controls.request_fault()
+            if i == 9_645:
+                assert (
+                    demo.get_latest_snapshot().operating_state
+                    is EngineOperatingState.FAULT
+                )
+                demo.controls.request_reset()
+            if i == 9_700:
+                assert (
+                    demo.get_latest_snapshot().operating_state
+                    is EngineOperatingState.OFF
+                )
+                demo.controls.set_throttle(0.0)
+                demo.controls.request_startup()
+            demo.advance(0.01)
+
+        assert demo.get_latest_snapshot().operating_state is EngineOperatingState.IDLE
+        timing = demo.get_scheduler_diagnostics()
+        assert timing.current_tick == 100_000
+        assert timing.total_missed_release_count == 0
+        assert demo.service.get_plant_diagnostics().model_time_s == 100.0
+    finally:
+        demo.close()
+
+
 def test_recording_contains_plant_snapshot_telemetry_and_metadata(tmp_path: Path):
     model_id = "pathsim_greybox_v1"
     recorder = RunRecorder(
@@ -209,3 +255,13 @@ def test_pathsim_failure_finalizes_active_recording(
     assert not recorder.is_recording
     assert recorder.status is not None
     assert recorder.status.completion_status == "incomplete"
+    assert service.restart_required
+    with pytest.raises(PlantSimulationError, match="Restart"):
+        service.step()
+    service.restart_after_plant_error()
+    assert not service.restart_required
+    assert service.get_latest_snapshot().operating_state is EngineOperatingState.OFF
+    assert service.coordinator.engine_model is not plant
+    assert service.step().simulation_time_s > 0
+    with pytest.raises(RuntimeError, match="no plant failure"):
+        service.restart_after_plant_error()

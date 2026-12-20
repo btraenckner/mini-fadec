@@ -38,9 +38,15 @@ An integration failure ends the affected execution.
 
 The central deterministic scheduler calls the plant task once per release
 with the held post-protection actuator command and exact task period. The plant
-advances only that interval. Both the adapter and coordinator compare expected
-time against PathSim time with a strict floating-point tolerance; divergence
-raises `PlantSimulationError`.
+advances only that interval. The adapter checks each RK4 substep against its
+requested duration before correcting the clock. A stalled, non-finite or
+incorrect advance raises `PlantSimulationError`.
+
+Repeatedly adding 0.001 s to a floating-point clock used to accumulate enough
+roundoff to trigger a false mismatch near 96.45 s. The adapter now carries
+the lost fraction into the next interval with compensated summation. The
+RK4 step size stays fixed. The coordinator independently compares the plant
+clock with integer scheduler time after every plant release.
 
 The controller, protection manager, state machine, and sensor validation remain
 outside the plant. Sensor models continue to consume engine truth only after a
@@ -59,6 +65,8 @@ The service permits plant selection only while the engine is OFF and recording
 is inactive. A successful selection creates a fresh coordinator. A production
 plant error finalizes an active recording as incomplete, fails a scenario with
 the diagnostic reason, or stops dashboard advancement and displays the error.
+The [manual restart action](../verification/workbench.md#recover-a-failed-live-simulation)
+rebuilds the runtime because a failed release can leave a partially executed tick.
 
 ## Diagnostics and artifacts
 

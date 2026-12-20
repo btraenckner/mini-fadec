@@ -34,6 +34,7 @@ class Frame:
     profile_info: dict
     sensor_faults: tuple[str, str]
     fuel_loss: bool
+    restart_required: bool
 
     @property
     def recording_path(self):
@@ -115,6 +116,7 @@ class LiveSession(QThread):
             snapshot.fuel_delivery_fault_active
             if sim.scenario_mode_active
             else sim.coordinator.fuel_delivery_fault_active,
+            sim.service.restart_required,
         )
         with self._lock:
             self._latest = frame
@@ -122,6 +124,13 @@ class LiveSession(QThread):
 
     def _execute(self, name, args):
         sim = self.sim
+        if name == "restart":
+            self._playing = False
+            sim.restart_after_plant_error()
+            self._config = None
+            return "Live simulation restarted at 0 s. The engine is OFF."
+        if sim.service.restart_required:
+            raise RuntimeError("Choose Restart sim to recover from the plant error.")
         if name == "play":
             self._playing = bool(args[0])
         elif name == "runner":
@@ -222,6 +231,7 @@ class LiveSession(QThread):
                             self.acknowledged.emit(name, message, True)
                     if name in (
                         "play",
+                        "restart",
                         "scenario",
                         "manual",
                         "profile",
