@@ -135,7 +135,7 @@ class SimulationService:
             field_name="time_step_s",
         )
         self.recorder = recorder or RunRecorder()
-        self._plant_failed = False
+        self._plant_error: str | None = None
         self.time_step_s = time_step_s
         self.scheduling_mode = scheduling_mode
 
@@ -263,8 +263,8 @@ class SimulationService:
                 request=request,
                 time_step_s=step_size_s,
             )
-        except PlantSimulationError:
-            self._plant_failed = True
+        except PlantSimulationError as exc:
+            self._plant_error = str(exc) or "Engine plant failed."
             self.stop_recording(completed=False)
             raise
 
@@ -275,19 +275,25 @@ class SimulationService:
         self.coordinator.submit_request(self._consume_operation_request())
         try:
             return self.coordinator.step_one_tick()
-        except PlantSimulationError:
-            self._plant_failed = True
+        except PlantSimulationError as exc:
+            self._plant_error = str(exc) or "Engine plant failed."
             self.stop_recording(completed=False)
             raise
+
+    @property
+    def plant_error(self) -> str | None:
+        """Return the original plant failure until a fresh runtime is attached."""
+
+        return self._plant_error
 
     @property
     def restart_required(self) -> bool:
         """A failed plant release can leave a partially executed scheduler tick."""
 
-        return self._plant_failed
+        return self._plant_error is not None
 
     def _require_usable_plant(self) -> None:
-        if self._plant_failed:
+        if self.restart_required:
             raise PlantSimulationError("Restart the simulation after the plant error.")
 
     def start_new_session(self) -> None:
@@ -580,7 +586,7 @@ class SimulationService:
         """Attach existing sinks and clear held application commands."""
 
         self.coordinator = coordinator
-        self._plant_failed = False
+        self._plant_error = None
         self.coordinator.add_telemetry_sink(self.recorder)
         self.coordinator.event_log.add_sink(self.recorder)
         self._throttle_demand = 0.0

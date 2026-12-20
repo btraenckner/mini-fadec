@@ -518,10 +518,13 @@ class LivePage(Page):
             if path:
                 self.recordingReady.emit(Path(path))
 
-    def failure(self, message):
+    def _show_error(self, message):
         self.notice.show()
         prop(self.notice, "tone", "bad")
         self.notice.setText(message)
+
+    def failure(self, message):
+        self._show_error(message)
         self.logged.emit(message, True)
 
     def ack(self, name, message, ok):
@@ -533,7 +536,8 @@ class LivePage(Page):
         if not ok:
             self.failure(message)
         elif name != "throttle":
-            self.notice.hide()
+            if name == "restart" or not self.frame or not self.frame.restart_required:
+                self.notice.hide()
             if name == "restart":
                 with QSignalBlocker(self.throttle):
                     self.throttle.setValue(0)
@@ -632,6 +636,9 @@ class LivePage(Page):
         self.time.setText(f"{s.simulation_time_s:,.3f} s")
         playback = "RUNNING" if f.playing else "PAUSED"
         state(self.status, "ERROR" if f.restart_required else playback)
+        # A frame can arrive before its queued error signal or command acknowledgement.
+        if f.plant_error is not None:
+            self._show_error(f.plant_error)
         if not previous or previous.model is not f.model:
             self.metadata.setPlainText(
                 json.dumps(

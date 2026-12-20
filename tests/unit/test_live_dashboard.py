@@ -375,10 +375,15 @@ def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
     settle(qtbot, p)
     assert not p.new_session.isEnabled()
     p.engine_buttons[2].click()
-    qtbot.waitUntil(lambda: p.frame.snapshot.operating_state.value == "FAULT")
+    qtbot.waitUntil(
+        lambda: not p.pending and p.frame.snapshot.operating_state.value == "FAULT"
+    )
     p.engine_buttons[3].click()
     qtbot.waitUntil(
-        lambda: any(e.event_type.value == "RESET_REJECTED" for e in p.frame.events)
+        lambda: (
+            not p.pending
+            and any(e.event_type.value == "RESET_REJECTED" for e in p.frame.events)
+        )
     )
     p.record.click()
     settle(qtbot, p)
@@ -405,6 +410,19 @@ def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
     assert p.scheduler.isEnabled()
 
 
+def test_plant_error_is_visible_before_queued_signals_arrive(dashboard, monkeypatch):
+    p = dashboard
+    message = "PathSim time mismatch"
+    frames = iter([replace(p.frame, plant_error=message)])
+    monkeypatch.setattr(p.session, "take", lambda: next(frames, None))
+    p.refresh()
+    assert p.play.text() == "Restart sim"
+    assert p.notice.isVisible() and p.notice.text() == message
+    # A late acknowledgement of the original Play command must not hide the failure.
+    p.ack("play", "", True)
+    assert p.notice.isVisible() and p.notice.text() == message
+
+
 @pytest.mark.parametrize("advance", ["step", "play"])
 def test_failed_live_plant_can_restart_in_place(
     recording_dashboard, qtbot, monkeypatch, advance
@@ -424,6 +442,7 @@ def test_failed_live_plant_can_restart_in_place(
     getattr(p, advance).click()
     qtbot.waitUntil(lambda: p.frame.restart_required and not p.pending)
     assert "PathSim time mismatch" in p.notice.text()
+    assert p.frame.plant_error == p.notice.text()
     assert not p.frame.recording and not p.frame.playing
     assert p.frame.summary.completion_status == "incomplete"
     assert p.inspect.isEnabled() and not p.step.isEnabled()

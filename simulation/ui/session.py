@@ -34,7 +34,11 @@ class Frame:
     profile_info: dict
     sensor_faults: tuple[str, str]
     fuel_loss: bool
-    restart_required: bool
+    plant_error: str | None
+
+    @property
+    def restart_required(self) -> bool:
+        return self.plant_error is not None
 
     @property
     def recording_path(self):
@@ -116,7 +120,7 @@ class LiveSession(QThread):
             snapshot.fuel_delivery_fault_active
             if sim.scenario_mode_active
             else sim.coordinator.fuel_delivery_fault_active,
-            sim.service.restart_required,
+            sim.service.plant_error,
         )
         with self._lock:
             self._latest = frame
