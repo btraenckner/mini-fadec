@@ -125,8 +125,9 @@ class LiveSession(QThread):
     def _execute(self, name, args):
         sim = self.sim
         if name == "restart":
-            self._playing = False
-            sim.restart_after_plant_error()
+            if self._playing:
+                raise RuntimeError("Pause before starting a new session.")
+            sim.start_new_session()
             self._config = None
             return "Live simulation restarted at 0 s. The engine is OFF."
         if sim.service.restart_required:

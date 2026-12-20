@@ -185,6 +185,14 @@ pending commands and injected faults. Select **Start** to run again.
 
 For a simulated engine **FAULT**, clear its cause, wait for the rotor to
 stop and use **Reset**. That sends a FADEC request inside the current run.
+Both sensors must show **VALID**. In the 1 ms single-rate preset, simulated
+EGT noise can repeatedly trigger the rate check and keep the channel
+**SUSPECT** even after the engine stops.
+
+To leave a run without resetting the controller, pause, stop any recording
+and choose **Engine setup → New session**. Confirm to discard live history
+and return to a fresh OFF simulation. The old run keeps its recorded state.
+The timing preset is retained and can now be changed.
 
 ## Navigation and preferences
 

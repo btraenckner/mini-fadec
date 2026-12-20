@@ -451,12 +451,12 @@ class DashboardSimulation:
         self._scenario_progress: ScenarioProgress | None = None
         self._scenario_result: ScenarioResult | None = None
 
-    def restart_after_plant_error(self) -> None:
-        """Recover the manual demo without carrying over failed-run commands."""
+    def start_new_session(self) -> None:
+        """Start the manual demo from zero without carrying over old commands."""
 
         if self.scenario_mode_active:
             raise RuntimeError("Return to manual mode to restart the simulation.")
-        self.service.restart_after_plant_error()
+        self.service.start_new_session()
         self.coordinator = self.service.coordinator
         self.controls.set_throttle(0.0)
         self.controls.consume_request()

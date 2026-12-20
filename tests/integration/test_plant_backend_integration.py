@@ -258,10 +258,15 @@ def test_pathsim_failure_finalizes_active_recording(
     assert service.restart_required
     with pytest.raises(PlantSimulationError, match="Restart"):
         service.step()
-    service.restart_after_plant_error()
+    service.start_new_session()
     assert not service.restart_required
     assert service.get_latest_snapshot().operating_state is EngineOperatingState.OFF
     assert service.coordinator.engine_model is not plant
     assert service.step().simulation_time_s > 0
-    with pytest.raises(RuntimeError, match="no plant failure"):
-        service.restart_after_plant_error()
+    service.start_recording("next-session")
+    try:
+        with pytest.raises(RuntimeError, match="Stop recording"):
+            service.start_new_session()
+        assert recorder.is_recording
+    finally:
+        service.close()

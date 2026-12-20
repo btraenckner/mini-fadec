@@ -290,12 +290,11 @@ class SimulationService:
         if self._plant_failed:
             raise PlantSimulationError("Restart the simulation after the plant error.")
 
-    def restart_after_plant_error(self) -> None:
-        """Start a fresh, stopped runtime with the failed run's configuration."""
+    def start_new_session(self) -> None:
+        """Create an independent cold runtime without issuing a FADEC reset."""
 
-        if not self._plant_failed:
-            raise RuntimeError("The simulation has no plant failure to recover from.")
-        self.stop_recording(completed=False)
+        if self.recorder.is_recording:
+            raise RuntimeError("Stop recording before starting a new session.")
         self._restart_runtime(self.coordinator.scheduler_config)
 
     @property

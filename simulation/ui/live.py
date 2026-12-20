@@ -431,11 +431,32 @@ class LivePage(Page):
         box.addLayout(form)
         self.setup_hint = label("", "secondary", True)
         box.addWidget(self.setup_hint)
+        self.new_session = button(
+            "New session",
+            self.confirm_new_session,
+            "restart",
+            hint="Pause and stop recording to start a fresh simulation at zero.",
+        )
+        box.addWidget(self.new_session)
         self.metadata = QPlainTextEdit()
         self.metadata.setReadOnly(True)
         self.metadata.setMinimumHeight(T.control * 6)
         box.addWidget(self.metadata)
         return w
+
+    def confirm_new_session(self):
+        if (
+            QMessageBox.question(
+                self,
+                "Start a new session?",
+                "Start at zero with the same timing and engine settings? "
+                "This clears live history, throttle and faults. Saved recordings are kept.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            == QMessageBox.Yes
+        ):
+            self.send("restart")
 
     def toggle(self):
         if self.frame and self.frame.restart_required:
@@ -542,6 +563,10 @@ class LivePage(Page):
         self.scenario.setEnabled(ready and not running)
         self.cancel.setEnabled(ready and running)
         self.record.setEnabled(ready and manual and not f.progress)
+        self.new_session.setVisible(not failed)
+        self.new_session.setEnabled(
+            ready and manual and not f.progress and not f.playing and not rec
+        )
         self.run_name.setEnabled(ready and manual and not rec)
         for field in (self.marker, self.add_marker):
             field.setVisible(manual and rec)
@@ -578,9 +603,14 @@ class LivePage(Page):
                 "Return to manual control to change the engine or inject sensor faults."
             )
         elif rec:
-            reason = "Stop recording to change the scheduler."
+            reason = "Stop recording to change timing or start a new session."
+        elif f and f.snapshot.operating_state.value == "FAULT":
+            reason = (
+                "Reset requires a stopped rotor and valid sensors. "
+                "To start over, pause and choose New session."
+            )
         elif f and f.snapshot.operating_state.value != "OFF":
-            reason = "Shut down the engine or reset a fault. Setup unlocks at OFF."
+            reason = "Timing unlocks at OFF. Pause to start a new session."
         else:
             reason = ""
         self.play.setToolTip(reason if failed else "")

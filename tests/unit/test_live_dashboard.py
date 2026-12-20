@@ -363,6 +363,48 @@ def test_dashboard_reports_duplicate_recording_start_without_crashing(
     assert "already active" in p.notice.text()
 
 
+def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
+    recording_dashboard, qtbot, monkeypatch
+):
+    p = recording_dashboard
+    activate(p.scheduler, p.scheduler.findData("single-rate"))
+    settle(qtbot, p)
+    inject(qtbot, p, 2)
+    p.setup_button.click()
+    p.record.click()
+    settle(qtbot, p)
+    assert not p.new_session.isEnabled()
+    p.engine_buttons[2].click()
+    qtbot.waitUntil(lambda: p.frame.snapshot.operating_state.value == "FAULT")
+    p.engine_buttons[3].click()
+    qtbot.waitUntil(
+        lambda: any(e.event_type.value == "RESET_REJECTED" for e in p.frame.events)
+    )
+    p.record.click()
+    settle(qtbot, p)
+    assert not p.new_session.isEnabled()
+    p.play.click()
+    settle(qtbot, p)
+    assert p.new_session.isEnabled()
+    assert p.frame.snapshot.operating_state.value == "FAULT"
+    saved = p.frame.recording_path
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
+    p.new_session.click()
+    assert not p.pending and p.frame.snapshot.operating_state.value == "FAULT"
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
+    p.new_session.click()
+    settle(qtbot, p)
+    assert (
+        p.frame.recording_path == saved
+        and p.frame.summary.completion_status == "complete"
+    )
+    assert not p.frame.playing and p.frame.snapshot.operating_state.value == "OFF"
+    assert p.frame.timing.current_tick == 0
+    assert p.frame.snapshot.scheduler_preset == "single-rate"
+    assert p.frame.sensor_faults == ("none", "none")
+    assert p.scheduler.isEnabled()
+
+
 @pytest.mark.parametrize("advance", ["step", "play"])
 def test_failed_live_plant_can_restart_in_place(
     recording_dashboard, qtbot, monkeypatch, advance
