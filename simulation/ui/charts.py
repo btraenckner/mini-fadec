@@ -26,10 +26,7 @@ class Charts(QWidget):
     def __init__(self):
         super().__init__()
         self.box = layout(self, gap=T.unit)
-        self.cursor = label(
-            "Move over a trace for sample values  ·  Select a legend symbol to hide its line",
-            "mono",
-        )
+        self.cursor = label("", "mono")
         self.cursor.setMinimumHeight(T.control)
         self.box.addWidget(self.cursor)
         self.plots = []
@@ -37,6 +34,15 @@ class Charts(QWidget):
         self.markers = []
         self.guides = []
         self.tracking = True
+        self.reset_cursor()
+
+    def reset_cursor(self):
+        for guide in self.guides:
+            guide.hide()
+        self.cursor.setToolTip("")
+        self.cursor.setText(
+            "Move over a trace for sample values  ·  Select a legend symbol to hide its line"
+        )
 
     def clear(self):
         for plot in self.plots:
@@ -47,9 +53,7 @@ class Charts(QWidget):
         self.lines.clear()
         self.guides.clear()
         self.markers.clear()
-        self.cursor.setText(
-            "Move over a trace for sample values  ·  Select a legend symbol to hide its line"
-        )
+        self.reset_cursor()
 
     def add(self, title, units, last=False, axis="Simulation time [s]"):
         plot = pg.PlotWidget(background=T.plot)

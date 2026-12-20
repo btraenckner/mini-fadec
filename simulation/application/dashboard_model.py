@@ -451,18 +451,20 @@ class DashboardSimulation:
         self._scenario_progress: ScenarioProgress | None = None
         self._scenario_result: ScenarioResult | None = None
 
-    def start_new_session(self) -> None:
-        """Start the manual demo from zero without carrying over old commands."""
+    def start_new_session(self) -> ScenarioResult | None:
+        """Finalize live evidence and return to a cold, manual simulation."""
 
-        if self.scenario_mode_active:
-            raise RuntimeError("Return to manual mode to restart the simulation.")
+        if self.scenario_is_running:
+            self.cancel_scenario()
+        result = self._scenario_result if self.scenario_mode_active else None
+        self.service.stop_recording()
         self.service.start_new_session()
         self.coordinator = self.service.coordinator
         self.controls.set_throttle(0.0)
         self.controls.consume_request()
-        self._accumulated_time_s = 0.0
-        self.history.clear()
-        self.history.append(self.service.get_latest_snapshot())
+        self._clear_scenario()
+        self.return_to_manual_mode()
+        return result
 
     def advance(self, elapsed_wall_time_s: float) -> EngineSimulationSnapshot:
         """Advance fixed simulation steps represented by elapsed wall time."""
@@ -541,10 +543,13 @@ class DashboardSimulation:
         if not 0 <= scenario_index < len(self.scenarios):
             raise IndexError("scenario index is out of range")
         self._selected_scenario_index = scenario_index
+        self._clear_scenario()
+        return self.selected_scenario
+
+    def _clear_scenario(self) -> None:
         self._scenario_runner = None
         self._scenario_progress = None
         self._scenario_result = None
-        return self.selected_scenario
 
     def enter_runner_mode(self) -> EngineSimulationSnapshot:
         """Switch from direct manual control to scenario-runner control."""

@@ -148,8 +148,10 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
   Engine state and simulation clock are separate. Check the monitor for
   simulated truth, measured and validated values, sensor periods, target
   speed, requested and applied fuel, and protection signals. A dash means
-  unavailable. **Export** saves the visible live charts through a file
-  dialog.
+  unavailable. **Fit plots** restores the chart scale. **Export** saves
+  the visible live charts through a file dialog. In narrow windows these
+  two buttons show icons, and **Engine setup** and **Sensor faults** are
+  shortened to **Setup** and **Faults**.
 - In **Sensor faults**, select rotor speed or EGT. Choose **Bias**, **Stuck**,
   **Dropout**, **Forced value**, **Noise** or **Drift**. Set a value if needed
   and click **Inject / replace**. Each channel holds one fault. While paused,
@@ -159,7 +161,7 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
 - **Clear channel** and **Clear both** start sensor recovery. **Simulate fuel
   loss** is a separate actuator fault with its own **Restore fuel delivery**
   control. **Fault** requests an engine fault. Clearing an injection leaves
-  latched engine faults in place. **Reset** follows the existing reset
+  latched engine faults in place. **Reset FADEC** follows the existing reset
   interlocks. **Shutdown** requests normal shutdown.
 - During manual recording, enter an event description and choose **Add marker**
   to record the current simulation time in the event stream.
@@ -174,25 +176,29 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
   advancement and end recording before starting a campaign. Close the
   window normally to let the worker finish writing its files.
 
-## Recover a failed live simulation
+## Restart the live simulation
 
-If a plant error stops manual simulation, the status changes to **ERROR**
-and **Restart sim** replaces **Resume**. Use **Inspect** to review any
-interrupted recording, which is marked incomplete. **Restart sim** keeps
-the recording and starts a fresh, paused session at zero seconds with
-the same timing and configuration. It clears the live traces, throttle,
-pending commands and injected faults. Select **Start** to run again.
+Choose **Restart sim** beside **Pause/Resume** and confirm. You can do
+this while the engine is running, paused or in **FAULT**. The workbench
+returns to **Manual control**, paused at 0 s with the engine **OFF**.
+It rebuilds the plant, sensors, FADEC and scheduler, clears the live plots,
+commands and injected faults, and sets throttle to zero. The engine
+configuration and timing preset stay the same. Press **Start** to run again.
 
-For a simulated engine **FAULT**, clear its cause, wait for the rotor to
-stop and use **Reset**. That sends a FADEC request inside the current run.
+- During manual recording, restart stops and saves the recording first.
+- During a running or paused live scenario, restart cancels the scenario
+  and saves its partial results. A finished scenario keeps its original result.
+- After a plant **ERROR**, **Resume** is disabled. **Restart sim** works
+  immediately. A recording interrupted by the error stays marked incomplete.
+
+Use **Inspect** to open the saved run. Choosing **No** in the confirmation
+dialog leaves the current session running or paused as before.
+
+To clear an engine **FAULT** within the same run, clear its cause, wait
+for the rotor to stop and choose **Reset FADEC**. The clock and plots continue.
 Both sensors must show **VALID**. In the 1 ms single-rate preset, simulated
 EGT noise can repeatedly trigger the rate check and keep the channel
 **SUSPECT** even after the engine stops.
-
-To leave a run without resetting the controller, pause, stop any recording
-and choose **Engine setup → New session**. Confirm to discard live history
-and return to a fresh OFF simulation. The old run keeps its recorded state.
-The timing preset is retained and can now be changed.
 
 ## Navigation and preferences
 

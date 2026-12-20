@@ -65,7 +65,7 @@ The service permits plant selection only while the engine is OFF and recording
 is inactive. A successful selection creates a fresh coordinator. A production
 plant error finalizes an active recording as incomplete, fails a scenario with
 the diagnostic reason, or stops dashboard advancement and displays the error.
-The [manual restart action](../verification/workbench.md#recover-a-failed-live-simulation)
+The [Restart sim action](../verification/workbench.md#restart-the-live-simulation)
 rebuilds the runtime because a failed release can leave a partially executed tick.
 
 ## Diagnostics and artifacts

@@ -83,12 +83,15 @@ loads an existing campaign without running it again.
   optional campaign ID, choose **Plan 2 tests** for a pair, review the
   scenarios and select **Run campaign**. **Save JSON** preserves the plan.
 - **Live simulation → Engine setup** shows the fixed JetCat configuration.
-  You can change the scheduler
-  while the engine is OFF in manual mode with recording stopped. Use **Record**
+  You can change the scheduler while the engine is OFF in manual mode
+  with recording stopped. Use **Record**
   and **Start**, then adjust **Throttle** after **IDLE**. **Sensor faults**
   lets you inject RPM and EGT failures and simulate a fuel delivery loss.
   Use **Stop rec → Inspect** to review samples. Pause the live session and
   finish recording before starting a campaign.
+- **Restart sim** beside **Pause/Resume** starts a fresh, paused simulation
+  at 0 s. It saves any active recording and keeps the selected timing.
+  **Reset FADEC** requests a fault reset within the current run.
 
 See the [desktop guide](docs/verification/workbench.md) for fault injection,
 navigation, comparisons and shortcuts. The [desktop architecture](docs/architecture/desktop.md)

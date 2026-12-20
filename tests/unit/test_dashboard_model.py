@@ -237,6 +237,27 @@ def test_dashboard_simulation_advances_fixed_steps_and_records_history() -> None
     assert snapshot.starter_commanded
 
 
+def test_restart_reproduces_cold_start_after_faults_and_pending_commands() -> None:
+    sim = DashboardSimulation()
+    initial = sim.get_latest_snapshot()
+    sim.controls.request_startup()
+    expected = [sim.advance(0.01) for _ in range(12)]
+    sim.service.inject_sensor_fault(SensorChannel.ROTOR_SPEED, DropoutSensorFault())
+    sim.service.set_fuel_delivery_fault(True)
+    sim.advance(0.015)
+    sim.controls.set_throttle(0.7)
+    sim.controls.request_fault()
+    sim.service.request_shutdown()
+
+    sim.start_new_session()
+    assert sim.get_latest_snapshot() == initial
+    # The fractional time left in the previous session must not trigger a step.
+    sim.advance(0.006)
+    assert sim.get_scheduler_diagnostics().current_tick == 0
+    sim.controls.request_startup()
+    assert [sim.advance(0.01) for _ in range(12)] == expected
+
+
 def test_dashboard_simulation_rejects_negative_elapsed_time() -> None:
     dashboard_simulation = DashboardSimulation()
 

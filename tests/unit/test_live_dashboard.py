@@ -363,17 +363,55 @@ def test_dashboard_reports_duplicate_recording_start_without_crashing(
     assert "already active" in p.notice.text()
 
 
-def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
+@pytest.mark.parametrize("pause", [False, True])
+def test_restart_is_available_during_manual_operation(
+    dashboard, qtbot, monkeypatch, pause
+):
+    p = dashboard
+    assert p.restart.isVisible() and p.restart.isEnabled()
+    assert p.engine_buttons[3].text() == "Reset FADEC"
+    p.engine_buttons[0].click()
+    qtbot.waitUntil(lambda: not p.pending and p.frame.snapshot.simulation_time_s > 0.02)
+    if pause:
+        p.play.click()
+        settle(qtbot, p)
+    assert p.frame.playing is not pause
+    p.throttle.setValue(70)
+    inject(qtbot, p, 0, "25")
+    p.fuel_fault.click()
+    settle(qtbot, p)
+    assert p.frame.fuel_loss and p.frame.sensor_faults[1] != "none"
+    p.charts.cursor.setText("Previous run")
+    p.charts.guides[0].show()
+    assert p.restart.isVisible() and p.restart.isEnabled()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    p.restart.click()
+    settle(qtbot, p)
+    assert p.frame.snapshot.operating_state.value == "OFF"
+    assert not p.frame.playing and p.frame.timing.current_tick == 0
+    assert not p.frame.fuel_loss and p.frame.sensor_faults == ("none", "none")
+    assert p.throttle.value() == 0 and p.demand.text() == "0 %"
+    assert list(p.frame.history["times_s"]) == [0]
+    assert p.charts.cursor.text() != "Previous run"
+    assert not p.charts.guides[0].isVisible() and not p.charts.markers
+    assert p.restart.isEnabled() and p.step.isEnabled()
+    p.step.click()
+    settle(qtbot, p)
+    assert p.frame.timing.current_tick == 10
+    assert p.frame.snapshot.operating_state.value == "OFF"
+    assert p.frame.snapshot.throttle_demand == 0
+
+
+def test_restart_saves_active_recording_and_clears_a_latched_fault(
     recording_dashboard, qtbot, monkeypatch
 ):
     p = recording_dashboard
     activate(p.scheduler, p.scheduler.findData("single-rate"))
     settle(qtbot, p)
     inject(qtbot, p, 2)
-    p.setup_button.click()
     p.record.click()
     settle(qtbot, p)
-    assert not p.new_session.isEnabled()
+    assert p.restart.isEnabled()
     p.engine_buttons[2].click()
     qtbot.waitUntil(
         lambda: not p.pending and p.frame.snapshot.operating_state.value == "FAULT"
@@ -385,19 +423,20 @@ def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
             and any(e.event_type.value == "RESET_REJECTED" for e in p.frame.events)
         )
     )
-    p.record.click()
-    settle(qtbot, p)
-    assert not p.new_session.isEnabled()
-    p.play.click()
-    settle(qtbot, p)
-    assert p.new_session.isEnabled()
+    assert p.frame.playing and p.frame.recording and p.restart.isEnabled()
     assert p.frame.snapshot.operating_state.value == "FAULT"
     saved = p.frame.recording_path
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.No)
-    p.new_session.click()
-    assert not p.pending and p.frame.snapshot.operating_state.value == "FAULT"
+
+    def decline(parent, title, message, *_):
+        assert "recording" in message and "saved" in message
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", decline)
+    p.restart.click()
+    assert not p.pending and p.frame.playing and p.frame.recording
+    assert p.frame.snapshot.operating_state.value == "FAULT"
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Yes)
-    p.new_session.click()
+    p.restart.click()
     settle(qtbot, p)
     assert (
         p.frame.recording_path == saved
@@ -408,6 +447,14 @@ def test_new_session_leaves_a_latched_fault_without_resetting_the_recorded_run(
     assert p.frame.snapshot.scheduler_preset == "single-rate"
     assert p.frame.sensor_faults == ("none", "none")
     assert p.scheduler.isEnabled()
+    assert not p.frame.recording and p.inspect.isEnabled()
+    assert (
+        json.loads((Path(saved) / "metadata.json").read_text())["completion_status"]
+        == "complete"
+    )
+    with (Path(saved) / "events.csv").open() as stream:
+        events = [row["event_type"] for row in csv.DictReader(stream)]
+    assert "RESET_REJECTED" in events and events[-1] == "RECORDING_STOPPED"
 
 
 def test_plant_error_is_visible_before_queued_signals_arrive(dashboard, monkeypatch):
@@ -416,7 +463,7 @@ def test_plant_error_is_visible_before_queued_signals_arrive(dashboard, monkeypa
     frames = iter([replace(p.frame, plant_error=message)])
     monkeypatch.setattr(p.session, "take", lambda: next(frames, None))
     p.refresh()
-    assert p.play.text() == "Restart sim"
+    assert p.restart.isVisible() and p.restart.isEnabled() and not p.play.isEnabled()
     assert p.notice.isVisible() and p.notice.text() == message
     # A late acknowledgement of the original Play command must not hide the failure.
     p.ack("play", "", True)
@@ -447,9 +494,9 @@ def test_failed_live_plant_can_restart_in_place(
     assert p.frame.summary.completion_status == "incomplete"
     assert p.inspect.isEnabled() and not p.step.isEnabled()
     assert p.status.text() == "ERROR"
-    assert p.play.text() == "Restart sim"
+    assert p.restart.isVisible() and p.restart.isEnabled() and not p.play.isEnabled()
 
-    p.play.click()
+    p.restart.click()
     settle(qtbot, p)
     assert p.session.isRunning() and not p.frame.restart_required
     assert not p.frame.playing and not p.notice.isVisible()
@@ -498,6 +545,62 @@ def scenario(tmp_path, delay):
         requirements=(),
         configuration_overrides=(("artifact_base_directory", str(tmp_path)),),
     )
+
+
+@pytest.mark.parametrize("state", ["running", "paused", "finished"])
+def test_restart_returns_from_scenario_and_keeps_its_evidence(
+    tmp_path, create_dashboard, qtbot, monkeypatch, state
+):
+    sim = DashboardSimulation(
+        service=SimulationService(
+            recorder=RunRecorder(RunRecorderParameters(base_directory=tmp_path))
+        ),
+        scenarios=(scenario(tmp_path, 0.02 if state == "finished" else 10.0),),
+    )
+    p = create_dashboard(sim)
+    p.throttle.setValue(70)
+    p.step.click()
+    settle(qtbot, p)
+    p.mode.setCurrentIndex(1)
+    settle(qtbot, p)
+    p.run_button.click()
+    settle(qtbot, p)
+    if state == "finished":
+        qtbot.waitUntil(lambda: p.frame.result is not None)
+    elif state == "paused":
+        p.play.click()
+        settle(qtbot, p)
+    assert p.frame.playing == (state == "running")
+    assert p.restart.isVisible() and p.restart.isEnabled()
+    if state != "finished":
+
+        def decline(parent, title, message, *_):
+            assert "cancelled" in message and "partial results" in message
+            return QMessageBox.No
+
+        monkeypatch.setattr(QMessageBox, "question", decline)
+        p.restart.click()
+        assert not p.pending and p.frame.progress and not p.frame.result
+        assert p.frame.playing == (state == "running")
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    p.restart.click()
+    settle(qtbot, p)
+    assert p.mode.currentData() == "manual" and p.engine.isVisible()
+    assert not p.runner.isVisible() and p.engine_buttons[0].isEnabled()
+    assert not p.frame.progress and not p.frame.result and not p.frame.playing
+    assert p.frame.timing.current_tick == 0 and p.throttle.value() == 0
+    assert p.frame.snapshot.operating_state.value == "OFF"
+    with qtbot.waitSignal(p.recordingReady) as observed:
+        p.inspect.click()
+    directory = observed.args[0]
+    report = (directory / "report.md").read_text()
+    assert ("INCOMPLETE" if state == "finished" else "CANCELLED") in report
+    p.record.click()
+    settle(qtbot, p)
+    assert p.frame.recording and Path(p.frame.recording_path) != directory
+    p.record.click()
+    settle(qtbot, p)
+    assert p.frame.summary.completion_status == "complete"
 
 
 @pytest.mark.parametrize("cancel", [False, True])
