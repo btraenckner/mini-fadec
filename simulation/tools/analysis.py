@@ -29,6 +29,14 @@ class Recording:
     def verdict(self) -> str:
         return self.report.get("overall_result", "NOT_RUN")
 
+    @property
+    def engine_label(self) -> str:
+        """Use the recorded engine name even if two traces share one backend."""
+        definition = self.metadata.get("engine_definition")
+        if isinstance(definition, dict) and definition.get("display_name"):
+            return str(definition["display_name"])
+        return str(self.metadata.get("plant_model_id") or "samples")
+
     def origin(self, event: str | None) -> float:
         """Use the first occurrence unless a one-based #index is supplied."""
         if not event:

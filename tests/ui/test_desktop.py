@@ -102,9 +102,10 @@ def test_missing_recording_and_bad_package_fail_closed(workbench, tmp_path, qtbo
     assert w.model.summary is None and w.open_button.isEnabled()
 
 
-def record(tmp_path, name, complete):
+def record(tmp_path, name, complete, profile=None):
     service = create_application(
-        recorder=RunRecorder(RunRecorderParameters(base_directory=tmp_path))
+        engine_profile=profile,
+        recorder=RunRecorder(RunRecorderParameters(base_directory=tmp_path)),
     )
     path = service.start_recording(name)
     service.request_start()
@@ -118,7 +119,7 @@ def test_compare_pin_and_event_cursor_on_recorded_samples(workbench, tmp_path, q
     w = workbench
     p = w.analysis
     first = record(tmp_path, "first", True)
-    second = record(tmp_path, "second", False)
+    second = record(tmp_path, "second", False, "jetcat-p550-pro")
     w.review_recording(first)
     qtbot.waitUntil(lambda: w.loading is None)
     p.pin.click()
@@ -126,6 +127,9 @@ def test_compare_pin_and_event_cursor_on_recorded_samples(workbench, tmp_path, q
     qtbot.waitUntil(lambda: w.loading is None)
     assert "Incomplete recording" in p.issues.text()
     assert len(p.records) == len(p.charts.lines) == 2
+    labels = [label.text for _, label in p.charts.plots[0].getPlotItem().legend.items]
+    assert labels == ["R1  JetCat P1000-PRO", "R2  JetCat P550-PRO"]
+    assert all(r.engine_label in p.info.text() for r in p.records)
     assert w.result.text() != "PASS"
     p.align.setCurrentIndex(p.align.findData("STARTUP_REQUESTED"))
     p.draw()

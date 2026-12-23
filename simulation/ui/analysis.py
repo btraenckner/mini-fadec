@@ -206,7 +206,7 @@ class SignalPage(Page):
         self.info.setText(
             "     |     ".join(
                 f"R{i}   {rec.metadata.get('scenario_id') or rec.directory.name}   /   "
-                f"{rec.metadata.get('plant_model_id')}   ·   {rec.period_s * 1000:g} ms   ·   {review_status(rec).replace('_', ' ')}"
+                f"{rec.engine_label}   ·   {rec.period_s * 1000:g} ms   ·   {review_status(rec).replace('_', ' ')}"
                 for i, rec in enumerate(self.records, 1)
             )
         )
@@ -324,7 +324,7 @@ class SignalPage(Page):
                 line = self.charts.trace(
                     plot,
                     i,
-                    f"R{i}  {escape(str(rec.metadata.get('plant_model_id', 'samples')))}",
+                    f"R{i}  {escape(rec.engine_label)}",
                     role,
                     i > 1,
                 )

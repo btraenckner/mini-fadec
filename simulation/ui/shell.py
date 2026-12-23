@@ -303,7 +303,11 @@ class VerificationWorkbench(QMainWindow):
             f = self.live.frame
             self.context.setText(
                 "LIVE    /    "
-                + (f.snapshot.plant_display_name if f else "Preparing simulation")
+                + (
+                    f.profile_info.get("display_name") or f.snapshot.plant_display_name
+                    if f
+                    else "Preparing simulation"
+                )
             )
             if f and f.restart_required:
                 state(self.result, "ERROR")
@@ -345,7 +349,7 @@ class VerificationWorkbench(QMainWindow):
             state(self.result, m.status)
         elif self.stack.currentWidget() == self.campaigns or not m.directory:
             self.context.setText(
-                f"PLAN    /    {m.campaign.campaign_id}    ·    {m.campaign.plant}"
+                f"PLAN    /    {m.campaign.campaign_id}    ·    {m.plan.profile.display_name}"
             )
             state(self.result, "NOT_RUN")
         else:

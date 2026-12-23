@@ -105,6 +105,8 @@ def test_check_filter_save_reload_and_run_a_custom_campaign(
         ids
     )
     assert len(inspect_package(package)["runs"]) == 2
+    w.overview.history()
+    assert w.overview.packages.current()["profile"] == "jetcat-p1000-pro"
     # Evidence review must keep using the package's own requirement definitions.
     monkeypatch.setattr(
         "simulation.application.workbench_model.fadec_control_requirements_baseline",

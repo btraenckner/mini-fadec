@@ -133,7 +133,7 @@ def comparison_figure(
                 warnings.append(f"{name} gaps")
         title = (
             f"R{i}   {record.metadata.get('scenario_id', record.directory.name)}   "
-            f"{record.metadata.get('plant_model_id')}   {record.metadata.get('scheduler_preset')}   "
+            f"{record.engine_label}   {record.metadata.get('scheduler_preset')}   "
             f"seed {record.metadata.get('sensor_random_seed')}   {record.period_s * 1000:g} ms   "
             f"{record.verdict}"
         )
@@ -210,7 +210,7 @@ def comparison_figure(
                 linewidth=1.4,
                 linestyle=(0, dashes) if dashes else "-",
                 marker="." if len(y) < 30 else None,
-                label=f"R{i} samples",
+                label=f"R{i} {record.engine_label}",
             )
             draw_checks(axis, record, name, offset, requirement, color, i)
             axis.set_title(

@@ -26,11 +26,16 @@ executions and target. A failed requirement remains a valid observation.
 
 1. In **Test campaigns**, choose **engine-response** and **JetCat P1000-PRO**.
    Keep scenario timing, seed 0 and one repetition. Choose **Run campaign**.
-2. In **Requirements**, select **FADEC-SPD-003** and follow **Investigate**
-   to the overlaid overshoot limit. The validated speed trace peaks inside it.
+2. In **Requirements**, select **FADEC-SPD-003**. Choose **Investigate**
+   to see the check, then **Investigate** again to plot the speed and its
+   overshoot limit. Choose **Pin reference** to keep the P1000 trace.
 3. Return to **Test campaigns**, change just **Engine profile** to
    **JetCat P550-PRO** and run again. Inspect the same requirement. The
-   software ID stays `jetcat-p1000-pro-sil@2.0.0`.
+   software ID stays `jetcat-p1000-pro-sil@2.0.0`. In **Signal analysis**,
+   change **Simulation time** to **THROTTLE CHANGED**. This aligns both
+   curves at the step despite the different startup times. The legend
+   names each recorded engine. You can also find both saved campaigns in
+   **Overview** by searching for `engine-response`.
 4. For manual exploration, use **Live simulation → Restart sim → Engine setup**.
    Select the engine while OFF and press **Start**. After IDLE, set 70%
    throttle. The formal test steps on entry to IDLE. Waiting longer changes

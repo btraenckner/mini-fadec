@@ -76,11 +76,12 @@ class Overview(Page):
         self.packages = Table(
             [
                 ("stamp", "Created  /  UTC", 190),
-                ("campaign", "Campaign", 220),
-                ("key", "Package directory", 470),
+                ("campaign", "Campaign", 182),
+                ("profile", "Engine profile", 180),
+                ("key", "Package directory", 385),
             ],
-            mono=("stamp", "campaign", "key"),
-            search="Find a package by date, campaign or ID",
+            mono=("stamp", "campaign", "profile", "key"),
+            search="Find a package by date, campaign, engine or ID",
             empty="No packages in this directory. Run a smoke campaign or choose Open package.",
         )
         self.packages.activated.connect(lambda _: self.open())
@@ -94,12 +95,18 @@ class Overview(Page):
         rows = []
         for path in m.packages():
             stamp, _, name = path.name.partition("_")
+            try:
+                profile = read_object(path / "campaign.json").get("engine_profile")
+            except (OSError, ValueError):
+                # Keep damaged or older packages accessible for inspection.
+                profile = None
             if len(stamp) == 16:
                 stamp = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}   {stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}"
             rows.append(
                 dict(
                     stamp=stamp,
                     campaign=name.rpartition("_")[0],
+                    profile=profile or "—",
                     key=path.name,
                     path=path,
                 )
