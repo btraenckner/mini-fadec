@@ -381,28 +381,29 @@ def test_dashboard_rejects_plant_change_during_scenario(tmp_path: Path) -> None:
     dashboard_simulation.cancel_scenario()
 
 
+@pytest.mark.parametrize(
+    "profile_id, rpm", [("jetcat-p1000-pro", 61_500), ("jetcat-p550-pro", 83_000)]
+)
 def test_dashboard_profile_selection_applies_to_manual_and_runner_paths(
     tmp_path: Path,
+    profile_id: str,
+    rpm: int,
 ) -> None:
     scenario = _short_dashboard_scenario(str(tmp_path))
     dashboard_simulation = DashboardSimulation(scenarios=(scenario,))
 
-    selected_id = dashboard_simulation.select_engine_profile(
-        "jetcat-p1000-pro"
-    )
+    selected_id = dashboard_simulation.select_engine_profile(profile_id)
     dashboard_simulation.enter_runner_mode()
     progress = dashboard_simulation.start_selected_scenario()
 
-    assert selected_id == "jetcat-p1000-pro"
-    assert dashboard_simulation.selected_engine_profile_id == (
-        "jetcat-p1000-pro"
-    )
+    assert selected_id == profile_id
+    assert dashboard_simulation.selected_engine_profile_id == profile_id
     assert progress.latest_snapshot.exhaust_temperature_c == pytest.approx(
         15.0
     )
     assert dashboard_simulation.get_plant_metadata()["configuration"][
         "maximum_speed_rpm"
-    ] == pytest.approx(61_500.0)
+    ] == pytest.approx(rpm)
     dashboard_simulation.cancel_scenario()
     assert progress.current_recording_directory is not None
     metadata = json.loads(
@@ -410,6 +411,8 @@ def test_dashboard_profile_selection_applies_to_manual_and_runner_paths(
             encoding="utf-8"
         )
     )
-    assert metadata["configuration_summary"]["engine_profile_id"] == (
-        "jetcat-p1000-pro"
+    assert metadata["configuration_summary"]["engine_profile_id"] == profile_id
+    assert metadata["configuration_summary"]["comparison_only"] == (
+        profile_id == "jetcat-p550-pro"
     )
+    assert metadata["fadec_calibration"]["calibration_id"] == "jetcat-p1000-pro-sil"

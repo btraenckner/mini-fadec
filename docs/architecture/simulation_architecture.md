@@ -3,7 +3,7 @@
 ## Purpose
 
 The simulation separates the educational SIL plant, control, protection,
-operator interfaces and verification services. The JetCat P1000-PRO
+operator interfaces and verification services. The JetCat P1000-PRO or P550-PRO
 PathSim plant models effective fuel, nonlinear shaft motion and gas
 temperature. Its supported evidence is defined in the
 [model capability matrix](../verification/model_suitability.md).
@@ -665,7 +665,10 @@ counts and the first mismatch. A list of scheduled tasks on a snapshot
 alone cannot establish actual dispatch.
 
 Before execution, `bind_criteria` resolves the speed target from the
-specified throttle action and engine envelope. It binds the acceleration
+specified throttle action and fixed calibration schedule. The throttle
+sweep independently checks the schedule against the selected engine
+envelope. This separation allows both engines to receive the same speed
+target in the transient test. The function binds the acceleration
 limit to the selected calibration and the hot-start deadline to at most
 one protection period. The target stays fixed even if software under test
 publishes an incorrect setpoint. Speed overshoot has a strict upper bound.

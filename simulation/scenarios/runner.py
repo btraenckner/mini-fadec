@@ -159,7 +159,8 @@ class ScenarioRunner:
         config = self._service.coordinator.scheduler_config
         if self._service.engine_definition and self._service.fadec_calibration:
             self._scenario = bind_criteria(
-                effective_scenario, self._service.engine_definition, self._service.fadec_calibration,
+                effective_scenario,
+                self._service.fadec_calibration,
                 config.task("protection").period_ticks * config.base_tick_s,
             )
         self._audit = ReleaseAudit(config)

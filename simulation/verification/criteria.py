@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 
-from simulation.configuration.engine_definition import EngineDefinition
 from simulation.configuration.fadec_calibration import FadecCalibration
 from simulation.scenarios.actions import SetThrottleAction
 from simulation.scenarios.definitions import Scenario
@@ -17,12 +16,11 @@ from simulation.verification.evaluators import (
 
 def bind_criteria(
     scenario: Scenario,
-    engine: EngineDefinition,
     calibration: FadecCalibration,
     protection_period_s: float,
 ) -> Scenario:
     """Persist resolved acceptance inputs with the executed scenario."""
-    envelope = engine.operating_envelope
+    schedule = calibration.speed_schedule
     steps = {
         a.action_id: min(1.0, max(0.0, a.throttle_demand))
         for a in scenario.actions
@@ -39,8 +37,10 @@ def bind_criteria(
             and evaluator.target_signal == NumericSignal.SPEED_SETPOINT_RPM
             and evaluator.reference_action_id in steps
         ):
-            target = envelope.idle_speed_rpm + steps[evaluator.reference_action_id] * (
-                envelope.maximum_continuous_speed_rpm - envelope.idle_speed_rpm
+            # SPD-002/003 measure tracking of the configured command. SPD-001
+            # independently checks that command against the installed engine.
+            target = schedule.idle_speed_rpm + steps[evaluator.reference_action_id] * (
+                schedule.maximum_speed_rpm - schedule.idle_speed_rpm
             )
             evaluator = replace(evaluator, target=target, target_signal=None)
         elif isinstance(evaluator, EgtLimitFuelCutoffRequirementEvaluator):

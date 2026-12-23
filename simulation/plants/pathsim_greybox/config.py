@@ -71,7 +71,7 @@ class PathSimInitialConditions:
 
 @dataclass(frozen=True)
 class PathSimGreyBoxConfig:
-    """P1000-PRO ISA anchors with assumed, normalized component dynamics."""
+    """Engine-specific ISA anchors and normalized dynamics, defaulting to P1000-PRO."""
 
     fuel_time_constant_s: float = 0.15
     normalized_inertia: float = 1.5

@@ -146,11 +146,51 @@ def test_dashboard_hides_plant_selector_with_plant_panel(dashboard):
 
 def test_dashboard_selects_engine_profile_and_displays_evidence_level(dashboard, qtbot):
     p = dashboard
-    assert p.profile.count() == 1 and not p.profile.isEnabled()
+    assert p.profile.count() == 2 and p.profile.isEnabled()
     settle(qtbot, p)
     assert p.frame.profile == "jetcat-p1000-pro"
     assert "public-data grey-box" in p.info.text()
     assert "calibration_id" in p.metadata.toPlainText()
+
+
+def test_swap_engine_preserves_controller_and_timing_and_resets_inputs(
+    recording_dashboard, qtbot, monkeypatch
+):
+    p = recording_dashboard
+    activate(p.scheduler, p.scheduler.findData("slow-controller"))
+    settle(qtbot, p)
+    p.throttle.setValue(60)
+    inject(qtbot, p, 0, "25")
+    p.setup_button.click()
+    p.record.click()
+    settle(qtbot, p)
+    assert not p.profile.isEnabled()
+    p.record.click()
+    settle(qtbot, p)
+    before = p.frame.profile_info
+    activate(p.profile, p.profile.findData("jetcat-p550-pro"))
+    settle(qtbot, p)
+    assert not p.notice.isVisible()
+    assert p.frame.model["configuration"]["maximum_thrust_n"] == 550
+    assert p.frame.snapshot.scheduler_preset == "slow-controller"
+    assert p.frame.profile_info["calibration_id"] == before["calibration_id"]
+    assert "Comparison only" in p.info.text()
+    assert p.frame.sensor_faults == ("none", "none") and p.throttle.value() == 0
+    assert p.frame.timing.current_tick == 0 and not p.frame.playing
+    p.engine_buttons[0].click()
+    qtbot.waitUntil(
+        lambda: not p.pending and p.frame.snapshot.operating_state.value != "OFF"
+    )
+    assert not p.profile.isEnabled()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    p.restart.click()
+    settle(qtbot, p)
+    assert p.frame.profile == "jetcat-p550-pro"
+    activate(p.profile, p.profile.findData("jetcat-p1000-pro"))
+    settle(qtbot, p)
+    assert p.frame.model["configuration"]["maximum_thrust_n"] == 1100
+    assert not p.frame.profile_info["compatibility_issues"]
+    assert "Comparison only" not in p.info.text()
 
 
 def test_dashboard_axes_follow_selected_engine_profile_and_egt_limits(dashboard, qtbot):

@@ -63,8 +63,8 @@ override the campaign location. The live recorder follows the base directory ind
 
 ## Try a verification run
 
-1. Choose **Test campaigns**. Select **smoke** with the fixed JetCat
-   model, scenario timing, seed `0` and one repetition. The plan
+1. Choose **Test campaigns**. Select **smoke** with **JetCat P1000-PRO**,
+   scenario timing, seed `0` and one repetition. The plan
    lists hot-start cutoff and hung-start timeout. For a repeatability check,
    change repetitions to two. Press Enter to validate edited seed lists.
 2. Select **Run campaign**. Check progress and the execution column. Browse
@@ -141,8 +141,11 @@ gap is shown as **INCOMPLETE** for review. Stored verdicts are unchanged.
 
 - The main launcher opens a paused operator session. With the engine OFF
   and recording stopped, choose **Engine setup** in manual mode to inspect the
-  fixed JetCat model and change timing. A scheduler change creates a fresh runtime. This
-  session is independent of the next campaign and its evidence.
+  two JetCat profiles and change timing. Choose **Engine profile** to swap
+  the engine. This creates a fresh paused run with the same P1000-PRO FADEC.
+  The P550-PRO is a deliberate mismatch for simulation. The live session
+  is independent of the next campaign. Follow the [engine comparison](engine_comparison.md)
+  to repeat the same tests on both plants.
 - Enter a run name and select **Record**, then **Start**. After **IDLE**,
   try 70% throttle. **Pause** freezes advancement and **Resume** continues.
   Engine state and simulation clock are separate. Check the monitor for

@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from simulation.configuration.compatibility import (
-    validate_engine_fadec_compatibility,
+    validate_sil_configuration,
 )
 from simulation.configuration.engine_definition import EngineDefinition
 from simulation.configuration.fadec_calibration import (
@@ -39,6 +39,7 @@ def create_configured_coordinator(
     engine_definition: EngineDefinition,
     fadec_calibration: FadecCalibration,
     *,
+    profile_id: str | None = None,
     scheduler_config: SchedulerConfig | None = None,
     sensor_random_seed: int | None = 0,
     ambient_conditions: AmbientConditions | None = None,
@@ -47,9 +48,10 @@ def create_configured_coordinator(
 
     from simulation.application.engine_simulation import EngineSimulationCoordinator
 
-    validate_engine_fadec_compatibility(
+    validate_sil_configuration(
         engine_definition,
         fadec_calibration,
+        profile_id=profile_id,
     )
     protection = fadec_calibration.fuel_protection
     sensor_configuration = replace(

@@ -8,7 +8,7 @@ cases, executed, and reported. It controls evidence generation; it does not
 claim that the simulation or its reports are certified verification tools.
 
 The controlled draft test-case catalog is `MINI-FADEC-TEST-CASES` version
-`0.2.0`. Its machine-readable source is
+`0.3.0`. Its machine-readable source is
 `simulation/verification/test_cases.py`; the human-readable index is
 `docs/verification/test_case_catalog.md`.
 
@@ -137,5 +137,5 @@ the baseline and catalog must be reviewed for:
 3. credible sources for engine-dependent limits;
 4. correct `CRITICAL` versus `MAJOR` classification;
 5. measurable acceptance criteria without ambiguous wording;
-6. applicability to the JetCat P1000-PRO model and software versions,
+6. applicability to the selected JetCat plant and P1000-PRO software versions,
 7. explicit recognition of currently missing software functions.

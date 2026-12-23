@@ -32,6 +32,48 @@ def validate_engine_fadec_compatibility(
 ) -> None:
     """Reject inconsistent physical and software configuration before startup."""
 
+    issues = _compatibility_issues(engine_definition, fadec_calibration)
+    if issues:
+        raise ConfigurationCompatibilityError(issues)
+
+
+def validate_sil_configuration(
+    engine_definition: EngineDefinition,
+    fadec_calibration: FadecCalibration,
+    *,
+    profile_id: str | None,
+) -> tuple[CompatibilityIssue, ...]:
+    """Admit one explicit SIL mismatch while retaining the strict public check."""
+
+    from simulation.configuration.jetcat_p1000_pro import p1000_pro_calibration
+    from simulation.configuration.jetcat_p550_pro import (
+        JETCAT_P550_PRO_PROFILE_ID,
+        jetcat_p550_pro_definition,
+    )
+
+    if profile_id != JETCAT_P550_PRO_PROFILE_ID:
+        validate_engine_fadec_compatibility(engine_definition, fadec_calibration)
+        return ()
+
+    issues = _compatibility_issues(engine_definition, fadec_calibration)
+    if (
+        engine_definition != jetcat_p550_pro_definition()
+        or fadec_calibration != p1000_pro_calibration()
+        or {issue.code for issue in issues}
+        != {"target_engine", "idle_speed", "plant_ignition_speed"}
+    ):
+        mismatch = CompatibilityIssue(
+            "comparison_pair",
+            "The P550 comparison requires the registered plant and unchanged P1000 calibration",
+        )
+        raise ConfigurationCompatibilityError((mismatch, *issues))
+    return issues
+
+
+def _compatibility_issues(
+    engine_definition: EngineDefinition,
+    fadec_calibration: FadecCalibration,
+) -> tuple[CompatibilityIssue, ...]:
     issues: list[CompatibilityIssue] = []
     envelope = engine_definition.operating_envelope
     actuator = engine_definition.actuators
@@ -260,8 +302,7 @@ def validate_engine_fadec_compatibility(
     if controller.proportional_gain < 0.0 or controller.integral_gain < 0.0:
         add("controller_gain", "PI controller gains cannot be negative")
 
-    if issues:
-        raise ConfigurationCompatibilityError(tuple(issues))
+    return tuple(issues)
 
 
 def _equal(first: float, second: float) -> bool:

@@ -1,8 +1,9 @@
 # PathSim in Mini-FADEC
 
 Mini-FADEC uses PathSim 0.24.0 to integrate a single three-state
-[JetCat P1000-PRO model](model_equations.md). The workbench, test runner
-and command-line applications all use this plant.
+[JetCat grey-box model](model_equations.md). Its two parameter sets represent
+the P1000-PRO and the P550-PRO. The workbench, test runner and command-line
+applications share the same integration code.
 
 PathSim models only physical response. The Mini-FADEC deterministic scheduler
 remains the sole time authority and continues to execute the state machine,
@@ -53,6 +54,6 @@ python -m simulation.scenarios.cli run SCN-PLANT-PS-001 \
   --plant pathsim_greybox_v1
 ```
 
-In **Live simulation**, open **Engine setup** to inspect the fixed model
-and **Details** to see live solver values. Change scheduling only when OFF
-in manual mode with recording stopped.
+In **Live simulation**, use **Engine setup → Engine profile** to swap
+engines while OFF in manual mode with recording stopped. **Details** shows
+the live solver values. See the [fixed-controller experiment](../verification/engine_comparison.md).

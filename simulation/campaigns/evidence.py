@@ -13,7 +13,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from simulation.campaigns.config import Plan
-from simulation.configuration.profiles import get_engine_profile
 from simulation.plants.factory import create_engine_plant
 from simulation.scenarios.serialization import scenario_to_dict
 from simulation.scheduling.presets import get_scheduler_preset
@@ -68,7 +67,7 @@ def prepare_package(plan: Plan) -> Path:
     write_json_exclusive(
         directory / "scenarios.json", [scenario_to_dict(s) for s in plan.scenarios]
     )
-    profile = get_engine_profile(c.engine_profile)
+    profile = plan.profile
     definition = replace(
         profile.engine_definition, plant=plan.scenarios[0].plant_config_override
     )
@@ -111,6 +110,9 @@ def prepare_package(plan: Plan) -> Path:
             "catalog": "catalog.json",
             "scenarios": "scenarios.json",
             "profile_fidelity": profile.fidelity.value,
+            "compatibility_issues": [
+                asdict(issue) for issue in profile.compatibility_issues
+            ],
             "engine_definition": definition.to_dict(),
             "software_configuration": profile.fadec_calibration.to_dict(),
             "plant": plant.get_metadata(),
@@ -165,6 +167,16 @@ def verify_recording(path: Path, snapshot_count: int) -> None:
 
 def render_report(summary: dict) -> str:
     cov = summary["coverage"]
+    comparison = []
+    if summary.get("compatibility_issues"):
+        issues_text = ", ".join(summary["compatibility_issues"])
+        comparison = [
+            "**SIL comparison only.** Fixed controller "
+            + summary["software_configuration"]
+            + ".",
+            f"Declared mismatches include {issues_text}.",
+            "",
+        ]
     lines = [
         f"# {summary['campaign_id']} | {summary['verdict']}",
         "",
@@ -172,6 +184,7 @@ def render_report(summary: dict) -> str:
         "",
         f"Execution **{summary['execution']}** · {summary['engine_profile']} · {summary['plant']}",
         "",
+        *comparison,
         "Educational SIL evidence against the selected draft objectives. "
         "Physical validation remains open.",
         "",

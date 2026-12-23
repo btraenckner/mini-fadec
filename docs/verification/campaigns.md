@@ -1,7 +1,7 @@
 # Verification campaigns and recorded evidence
 
 A campaign is one controlled configuration and a finite set of procedures.
-Every new plan uses the JetCat P1000-PRO. The manager validates
+The default plant is the JetCat P1000-PRO. The manager validates
 the whole plan before running a scenario. Each scenario, seed and repetition
 gets a fresh runner, application, plant, scheduler, recorder and output path.
 
@@ -23,6 +23,7 @@ python -m simulation.campaigns run smoke --seed 0 --seed 5
 | Built-in selection | Intended question |
 |---|---|
 | `standard` | Do the 23 fully executable formal tests pass on JetCat PathSim? Shared procedures yield 18 scenario executions per seed and repetition. |
+| `engine-response` | How does the selected engine respond to the fixed P1000-PRO controller? Run the throttle sweep and 70% step. [Compare both engines](engine_comparison.md). |
 | `smoke` | Do the hot-start and hung-start procedures complete with sufficient evidence? |
 | `ambient` | Can three synthetic environmental challenges run? The formal environmental objective remains incomplete. |
 | `pathsim` | Do the three standalone development procedures run on their designated plant? |
@@ -49,7 +50,7 @@ selection uses the current baseline and test catalogue.
   "campaign_id": "start-repeat",
   "description": "Check JetCat hot-start repeatability",
   "baseline_version": "0.1.0",
-  "catalog_version": "0.2.0",
+  "catalog_version": "0.3.0",
   "test_cases": ["TC-START-001"],
   "seeds": [0],
   "repetitions": 2
@@ -63,8 +64,8 @@ are rejected. Review the resolved plan and manifest before using the results.
 | Selection | Rules |
 |---|---|
 | `test_cases`, `scenario_groups` | Select at least one test or group. Groups are `regression`, `environment`, `pathsim`, `slow-controller` and `slow-sensors`. Procedures are deduplicated in library order. Every check in a selected scenario runs. All tests whose full set of scenarios is included enter scope. |
-| `engine_profile`, `plant` | The sole combination is `jetcat-p1000-pro` and `pathsim_greybox_v1`. Both fields default to these values. |
-| `software_configuration` | `profile` resolves the matched calibration. An explicit `calibration_id@version` must match that pair. The source archive identifies the software implementation. |
+| `engine_profile`, `plant` | Choose `jetcat-p1000-pro` (default) or `jetcat-p550-pro` (comparison only). Both use `pathsim_greybox_v1`. |
+| `software_configuration` | Both profiles resolve to `jetcat-p1000-pro-sil@2.0.0`. The source archive identifies the software implementation. |
 | `scheduler_preset` | `scenario` uses the required preset or `nominal-multirate`. A specific preset must satisfy every selected procedure. Experimental timing is restricted to experimental procedures. |
 | `initial_state`, `ambient_temperature_c`, `ambient_pressure_pa` | Cold `OFF` only. Leave both ambient values null for procedure defaults. Explicit values must match each selected challenge. |
 | `seeds`, `repetitions` | Use unique nonnegative integer seeds and a positive repetition count. Omission of the catalogue reference seed 0 leaves a sensitivity study with incomplete formal coverage. |

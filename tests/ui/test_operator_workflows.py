@@ -160,6 +160,30 @@ def test_extended_selection_deduplicates_scenarios_and_rejects_bad_ids(workbench
         w.model.select_tests(("TC-OPS-001", "TC-OPS-001"))
 
 
+def test_campaign_switches_engines_without_changing_the_speed_test_or_software(
+    workbench,
+):
+    p = workbench.campaigns
+    workbench.go("Test campaigns")
+    p.preset.setCurrentIndex(p.preset.findData("engine-response"))
+    p.preset.activated.emit(p.preset.currentIndex())
+    first = workbench.model.plan
+    assert p.engine.isEnabled() and not p.plant.isEnabled()
+    p.engine.setCurrentIndex(p.engine.findData("jetcat-p550-pro"))
+    p.engine.activated.emit(p.engine.currentIndex())
+    second = workbench.model.plan
+    assert p.run.isEnabled() and "Comparison only" in p.validation.text()
+    assert first.campaign.engine_profile == "jetcat-p1000-pro"
+    assert second.campaign.engine_profile == "jetcat-p550-pro"
+    assert first.executions == second.executions
+    assert first.profile.fadec_calibration == second.profile.fadec_calibration
+    assert (
+        first.profile.engine_definition.plant != second.profile.engine_definition.plant
+    )
+    assert workbench.config.data["compatibility_issues"]
+    assert workbench.live.frame.profile == "jetcat-p1000-pro"
+
+
 def test_live_manual_setup_faults_steps_and_recording(workbench, qtbot):
     w = workbench
     w.go("Live simulation")
@@ -171,7 +195,7 @@ def test_live_manual_setup_faults_steps_and_recording(workbench, qtbot):
 
     p.setup_button.click()
     assert p.tabs.currentIndex() == 2
-    assert not p.plant.isEnabled() and not p.profile.isEnabled()
+    assert not p.plant.isEnabled() and p.profile.isEnabled()
     assert p.profile.currentData() == "jetcat-p1000-pro"
     assert p.plant.currentData() == "pathsim_greybox_v1"
     for field in (p.scheduler,):

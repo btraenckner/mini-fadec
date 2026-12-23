@@ -5,8 +5,10 @@ small gas turbine control and verifying integrated control software. A
 deterministic multi-rate scheduler connects the operating state machine,
 speed controller, protection manager, sensor effects, faults and plant.
 
-Every workflow uses one JetCat P1000-PRO plant. PathSim integrates
-effective fuel, shaft speed and gas temperature. [Public JetCat data](docs/configuration/real_engine_profiles.md)
+One PathSim plant interface supports the **JetCat P1000-PRO** (1,100 N)
+and **JetCat P550-PRO** (550 N). Both use the same P1000-PRO FADEC software
+and calibration. PathSim integrates effective fuel, shaft speed and gas
+temperature. [Public JetCat data](docs/configuration/real_engine_profiles.md)
 constrain the operating points. The dynamics and controller are engineering
 assumptions for simulation. See [Phase 2 results](docs/verification/integrated_findings.md)
 for the previous failures, measured response and remaining gaps.
@@ -20,6 +22,15 @@ makes no claim about unrun tests, other configurations or physical engines.
 The longer-term learning goals include embedded C, STM32 software and
 hardware-in-the-loop testing. The current verification boundary ends at
 simulated sensor and actuator interfaces.
+
+## Compare the two engines
+
+Run `python -m simulation.tools.compare_engines` in the project environment.
+It executes the same throttle sweep and 70% step on both plants, checks the
+recorded controller configuration and writes a [one-page comparison](docs/verification/engine_comparison.md)
+under `~/Mini-FADEC Data/comparisons/`. Both original campaign packages
+remain available in the workbench. The smaller plant deliberately uses the
+larger engine's calibration so its speed requirement failures are visible.
 
 ## Get started
 
@@ -82,9 +93,9 @@ loads an existing campaign without running it again.
 - **Test cases** lets you check several tests across filters. Enter an
   optional campaign ID, choose **Plan 2 tests** for a pair, review the
   scenarios and select **Run campaign**. **Save JSON** preserves the plan.
-- **Live simulation → Engine setup** shows the fixed JetCat configuration.
-  You can change the scheduler while the engine is OFF in manual mode
-  with recording stopped. Use **Record**
+- **Live simulation → Engine setup → Engine profile** swaps the JetCat plant.
+  You can change engine and timing while OFF in manual mode with recording
+  stopped. Use **Record**
   and **Start**, then adjust **Throttle** after **IDLE**. **Sensor faults**
   lets you inject RPM and EGT failures and simulate a fuel delivery loss.
   Use **Stop rec → Inspect** to review samples. Pause the live session and

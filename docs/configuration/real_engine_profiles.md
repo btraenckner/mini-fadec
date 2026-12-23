@@ -1,12 +1,39 @@
-# JetCat P1000-PRO data and assumptions
+# JetCat plant data and assumptions
 
-The sole runtime profile is `jetcat-p1000-pro`. The physical definition
+The default profile is `jetcat-p1000-pro`. The physical definition
 `jetcat-p1000-pro-public-greybox@2.0.0` describes part 71157-0000. The
 matched controller is `jetcat-p1000-pro-sil@2.0.0`. Both are educational
 software-in-the-loop (SIL) configurations. JetCat supplies the public
 specifications. This repository supplies the dynamics and controller.
 
-## Source selection
+## P550-PRO comparison plant
+
+The [JetCat P550-PRO datasheet, V1.1, February 2023, p. 1](https://www.jetcat.de/jetcat/anleitungen/P550-PRO-Datasheet.pdf#page=1)
+gives the ISA anchors for `jetcat-p550-pro-public-greybox@1.0.0`.
+The smaller engine has a 175 mm diameter and a mass of 4.9 kg.
+
+| Quantity | Idle | Maximum |
+|---|---:|---:|
+| Shaft speed | 26,000 rpm | 83,000 rpm |
+| Static thrust | 28 N | 550 N |
+| Volumetric fuel flow | 300 mL/min | 1,650 mL/min |
+
+The P550 uses the same differential equations and actuator and sensor
+interfaces. Its two steady fuel points determine compressor and friction
+loads. The thrust table uses ten equal thrust intervals with knots spaced
+linearly in speed cubed between the published endpoints. This is an
+assumption about intermediate thrust. The published EGT range is 480–750 °C.
+The transient speed ceiling in the SIL definition is set to the published
+maximum without an extra allowance. No transient rating is inferred.
+
+Normalized inertia, start and combustion dynamics, thermal response, fuel
+lag and the 700/720 °C SIL protection settings are shared assumptions.
+The measurement and validation ceilings of the P1000 test setup are
+70,000 and 68,000 rpm. They cannot cover the full P550 speed range.
+This [controlled mismatch](../verification/engine_comparison.md) tests the
+existing software. Physical P550 response and ECU behavior remain unverified.
+
+## P1000-PRO source selection
 
 The [July 2025 JetCat datasheet, V1.2, p. 1](https://www.jetcat.de/jetcat/2025/250730/DataSheet-P1000-PRO-Versions%20V1.2.pdf#page=1)
 gives the following endpoints and range. The static comparison uses ISA

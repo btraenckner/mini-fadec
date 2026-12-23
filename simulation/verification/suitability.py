@@ -42,5 +42,5 @@ def capability(case: TestCaseSpecification, plant: PlantModelKind) -> Capability
             "Synthetic challenge points only",
             "No validated ambient response, approved corners or complete critical sweep",
         )
-    scope = "JetCat P1000-PRO public-data grey-box SIL"
+    scope = "JetCat public-data PathSim grey-box with fixed P1000-PRO FADEC"
     return Capability(_OBJECTIVES[domain], scope)

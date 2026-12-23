@@ -60,11 +60,10 @@ class Campaigns(Page):
         self.preset = combo("Campaign", CAMPAIGNS)
         self.engine = combo(
             "Engine profile",
-            [(p.display_name, p.profile_id) for p in list_engine_profiles()],
+            [(p.selection_label, p.profile_id) for p in list_engine_profiles()],
         )
         self.plant = combo("Plant backend", [m.value for m in PlantModelKind])
-        # Keep the canonical identities visible in the plan.
-        self.engine.setEnabled(False)
+        # Both physical engines use the same integration backend.
         self.plant.setEnabled(False)
         self.scheduler = combo(
             "Scheduler",
@@ -100,6 +99,7 @@ class Campaigns(Page):
             lambda _: self.form(self.options[self.preset.currentData()])
         )
         self.scheduler.activated.connect(self.apply)
+        self.engine.activated.connect(self.apply)
         self.seeds.editingFinished.connect(self.apply)
         self.seeds.textEdited.connect(self.unvalidated)
         self.repeat.valueChanged.connect(self.apply)
@@ -271,9 +271,12 @@ class Campaigns(Page):
         text = f"{plan.campaign.description}    ·    {plan.campaign.software_configuration}    ·    {len(plan.tests)} tests covered"
         if selection:
             text += f"\nSelected   /   {selection}"
+        comparison = bool(plan.profile.compatibility_issues)
+        if comparison:
+            text += "\nComparison only · The P550-PRO runs with the unchanged P1000-PRO calibration."
         self.validation.setText(text)
         self.validation.setToolTip("Covered tests   /   " + ", ".join(plan.tests))
-        prop(self.validation, "tone", "")
+        prop(self.validation, "tone", "warn" if comparison else "")
         completed = {p.run.execution_id: p.run for p in m.completed}
         current = m.progress
         if current:

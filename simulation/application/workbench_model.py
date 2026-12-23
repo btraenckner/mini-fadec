@@ -2,7 +2,7 @@
 
 import re
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event
@@ -10,7 +10,7 @@ from threading import Event
 from simulation.campaigns.config import CAMPAIGNS, Campaign, Plan, validate
 from simulation.campaigns.evidence import inspect_package, read_object
 from simulation.campaigns.manager import CampaignResult, Progress, run_campaign
-from simulation.configuration.profiles import get_engine_profile
+from simulation.configuration.profiles import list_engine_profiles
 from simulation.paths import data_root
 from simulation.plants.factory import create_engine_plant, plant_selection_for
 from simulation.plants.types import PlantModelKind
@@ -86,8 +86,18 @@ class WorkbenchModel:
             names = list(CAMPAIGNS)
             index = names.index(c.campaign_id) if c.campaign_id in names else -1
             self.configure(CAMPAIGNS[names[(index + 1) % len(names)]])
-        elif field in ("plant", "profile"):
-            # A one-item selection is already at its only valid value.
+        elif field == "profile":
+            profiles = [p.profile_id for p in list_engine_profiles()]
+            next_index = (profiles.index(c.engine_profile) + 1) % len(profiles)
+            self.configure(
+                replace(
+                    c,
+                    engine_profile=profiles[next_index],
+                    software_configuration="profile",
+                )
+            )
+        elif field == "plant":
+            # Both engine definitions use PathSim.
             return
         else:
             raise ValueError(f"Unknown control {field}")
@@ -160,7 +170,7 @@ class WorkbenchModel:
     def model_information(self) -> dict:
         if self.directory:
             return read_object(self.directory / "manifest.json")
-        profile = get_engine_profile(self.campaign.engine_profile)
+        profile = self.plan.profile
         plant = create_engine_plant(
             plant_selection_for(
                 self.campaign.plant,
@@ -169,8 +179,12 @@ class WorkbenchModel:
         )
         return dict(
             plant=plant.get_metadata(),
+            engine_definition=profile.engine_definition.to_dict(),
             software_configuration=profile.fadec_calibration.to_dict(),
             profile_fidelity=profile.fidelity.value,
+            compatibility_issues=[
+                asdict(issue) for issue in profile.compatibility_issues
+            ],
         )
 
     def _execute(self, campaign: Campaign) -> CampaignResult:

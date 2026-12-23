@@ -79,9 +79,10 @@ assumptions and limitations. Historical telemetry keeps its original schema.
 
 ## Dashboard and scenarios
 
-The dashboard displays the single JetCat profile and model. Live controls
-can change the scheduler, apply faults and record. The scheduler cannot
-change while running or recording. All scenarios construct the same model.
+The dashboard selects the physical JetCat engine separately from the common
+PathSim backend. Change engines while OFF with recording stopped. Both
+profiles use the same FADEC calibration. Each scenario uses the selected
+plant parameters, including the PathSim development procedures.
 The three `pathsim` development checks remain separate from the integrated
 `standard` campaign. `system-pathsim` is retained for existing scripts
 and uses the same regression procedures as `standard`.

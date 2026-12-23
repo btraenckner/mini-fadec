@@ -159,7 +159,7 @@ def jetcat_p1000_pro_profile() -> EngineConfigurationProfile:
             ),
         ),
         plant=PlantSelectionConfig(),
-        sensors=_sensor_configuration(),
+        sensors=p1000_pro_sensors(),
         operating_envelope=EngineOperatingEnvelope(
             idle_speed_rpm=19_000.0,
             maximum_continuous_speed_rpm=61_500.0,
@@ -168,7 +168,7 @@ def jetcat_p1000_pro_profile() -> EngineConfigurationProfile:
             maximum_transient_exhaust_temperature_c=720.0,
         ),
     )
-    calibration = _fadec_calibration()
+    calibration = p1000_pro_calibration()
     return EngineConfigurationProfile(
         profile_id=JETCAT_P1000_PRO_PROFILE_ID,
         display_name="JetCat P1000-PRO",
@@ -178,7 +178,7 @@ def jetcat_p1000_pro_profile() -> EngineConfigurationProfile:
     )
 
 
-def _sensor_configuration() -> SensorModelConfiguration:
+def p1000_pro_sensors() -> SensorModelConfiguration:
     return SensorModelConfiguration(
         rotor_speed=RotorSpeedSensorConfiguration(
             noise_standard_deviation_rpm=25.0,
@@ -193,7 +193,7 @@ def _sensor_configuration() -> SensorModelConfiguration:
     )
 
 
-def _fadec_calibration() -> FadecCalibration:
+def p1000_pro_calibration() -> FadecCalibration:
     return FadecCalibration(
         calibration_id="jetcat-p1000-pro-sil",
         display_name="JetCat P1000-PRO PathSim SIL calibration",

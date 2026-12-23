@@ -101,6 +101,7 @@ class SimulationService:
         self.fadec_calibration: FadecCalibration | None = None
         self.engine_profile_id: str | None = None
         self.engine_profile_fidelity: str | None = None
+        self._profile_issues: tuple[str, ...] = ()
         self.sensor_random_seed = sensor_random_seed
         if coordinator is None:
             profile = (
@@ -121,9 +122,13 @@ class SimulationService:
             if engine_definition is None and fadec_calibration is None:
                 self.engine_profile_id = profile.profile_id
                 self.engine_profile_fidelity = profile.fidelity.value
+                self._profile_issues = tuple(
+                    i.code for i in profile.compatibility_issues
+                )
             coordinator = create_configured_coordinator(
                 self.engine_definition,
                 self.fadec_calibration,
+                profile_id=self.engine_profile_id,
                 scheduler_config=scheduler_config,
                 sensor_random_seed=sensor_random_seed,
                 ambient_conditions=ambient_conditions,
@@ -343,9 +348,9 @@ class SimulationService:
             "display_name": self.engine_definition.display_name,
             "definition_version": self.engine_definition.definition_version,
             "calibration_id": self.fadec_calibration.calibration_id,
-            "calibration_version": (
-                self.fadec_calibration.calibration_version
-            ),
+            "calibration_target": self.fadec_calibration.target_engine_id,
+            "compatibility_issues": self._profile_issues,
+            "calibration_version": self.fadec_calibration.calibration_version,
             "hardware": definition["hardware"],
             "provenance": definition["provenance"],
         }
@@ -391,6 +396,7 @@ class SimulationService:
             replacement = create_configured_coordinator(
                 updated_definition,
                 self.fadec_calibration,
+                profile_id=self.engine_profile_id,
                 scheduler_config=scheduler_config,
                 sensor_random_seed=self.sensor_random_seed,
                 ambient_conditions=ambient_conditions,
@@ -429,7 +435,7 @@ class SimulationService:
         self,
         selection: EngineConfigurationProfile | str,
     ) -> EngineConfigurationProfile:
-        """Select a compatible engine/calibration pair while safely OFF."""
+        """Install the selected SIL plant and its declared controller while OFF."""
 
         selected_profile = (
             get_engine_profile(selection)
@@ -458,6 +464,7 @@ class SimulationService:
         replacement = create_configured_coordinator(
             selected_definition,
             selected_profile.fadec_calibration,
+            profile_id=selected_profile.profile_id,
             scheduler_config=self.coordinator.scheduler_config,
             sensor_random_seed=self.sensor_random_seed,
             ambient_conditions=self.coordinator.ambient_conditions,
@@ -467,6 +474,9 @@ class SimulationService:
         self.fadec_calibration = selected_profile.fadec_calibration
         self.engine_profile_id = selected_profile.profile_id
         self.engine_profile_fidelity = selected_profile.fidelity.value
+        self._profile_issues = tuple(
+            i.code for i in selected_profile.compatibility_issues
+        )
         self._attach_coordinator(replacement)
         self.coordinator.event_log.emit(
             0.0,
@@ -544,6 +554,7 @@ class SimulationService:
             replacement = create_configured_coordinator(
                 self.engine_definition,
                 self.fadec_calibration,
+                profile_id=self.engine_profile_id,
                 scheduler_config=scheduler,
                 sensor_random_seed=self.sensor_random_seed,
                 ambient_conditions=self.coordinator.ambient_conditions,
@@ -777,6 +788,8 @@ class SimulationService:
         configuration_summary = (
             ("engine_profile_id", self.engine_profile_id),
             ("engine_profile_fidelity", self.engine_profile_fidelity),
+            ("comparison_only", bool(self._profile_issues)),
+            ("compatibility_issues", ", ".join(self._profile_issues)),
             (
                 "engine_definition_id",
                 None

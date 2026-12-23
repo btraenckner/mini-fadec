@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from enum import Enum
 
 from simulation.configuration._serialization import configuration_to_dict
-from simulation.configuration.jetcat_p1000_pro import (
+from simulation.configuration.profiles import (
     JETCAT_P1000_PRO_PROFILE_ID,
+    JETCAT_P550_PRO_PROFILE_ID,
 )
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.plants.types import PlantModelKind
@@ -280,7 +281,7 @@ class TestCaseCatalog:
         return configuration_to_dict(self)
 
 
-_ALL_PROFILES = (JETCAT_P1000_PRO_PROFILE_ID,)
+_ALL_PROFILES = (JETCAT_P1000_PRO_PROFILE_ID, JETCAT_P550_PRO_PROFILE_ID)
 
 _ALL_PLANTS = (PlantModelKind.PATHSIM_GREYBOX_V1,)
 
@@ -291,11 +292,9 @@ _NOMINAL_ENVIRONMENT = TestEnvironment(
     random_seed=0,
 )
 
-TEST_CASE_CATALOG_VERSION = "0.2.0"
+TEST_CASE_CATALOG_VERSION = "0.3.0"
 
-_DEFAULT_APPLICABILITY = (
-    "JetCat P1000-PRO PathSim grey-box with its matched SIL calibration."
-)
+_DEFAULT_APPLICABILITY = "JetCat P1000-PRO baseline or P550-PRO comparison with fixed P1000-PRO SIL calibration."
 
 _RESULT_RULES = TestCaseResultRules(
     pass_rule=(

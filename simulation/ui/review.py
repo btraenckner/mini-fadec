@@ -610,23 +610,13 @@ class Configuration(Page):
         m = self.shell.model
         self.data = m.model_information()
         if not m.directory:
-            from simulation.configuration.profiles import get_engine_profile
-
-            self.data["engine_definition"] = get_engine_profile(
-                m.campaign.engine_profile
-            ).engine_definition.to_dict()
-            self.data["engine_definition"]["plant"] = m.plan.scenarios[
-                0
-            ].plant_config_override
-            from simulation.scenarios.serialization import definition_to_dict
-
-            self.data["engine_definition"] = definition_to_dict(
-                self.data["engine_definition"]
-            )
             self.data["plan"] = vars(m.plan.campaign)
         plant = self.data["plant"]
+        engine = self.data.get("engine_definition", {}).get(
+            "display_name", "Custom engine"
+        )
         self.summary.setText(
-            f"{plant['plant_model_id']}    /    {self.data['profile_fidelity']}    ·    "
+            f"{engine}    /    {plant['plant_model_id']}    ·    {self.data['profile_fidelity']}    ·    "
             + ("Recorded configuration" if m.directory else "Next campaign")
         )
         self.note.setText(
@@ -642,6 +632,7 @@ class Configuration(Page):
             "plant",
             "software_configuration",
             "engine_definition",
+            "compatibility_issues",
             "schedulers",
             "git",
             "dependencies",

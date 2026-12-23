@@ -81,6 +81,8 @@ def _observe(
             or metadata["plant_model_id"] != plan.campaign.plant
             or metadata["configuration_summary"]["engine_profile_id"]
             != plan.campaign.engine_profile
+            or metadata["engine_definition"] != plan.profile.engine_definition.to_dict()
+            or metadata["fadec_calibration"] != plan.profile.fadec_calibration.to_dict()
             or result.scheduler_preset != run.scheduler
             or metadata["sensor_random_seed"] != run.seed
             or metadata["overall_verification_result"] != actual.verdict
@@ -126,6 +128,10 @@ def _summarize(plan: Plan, runs: tuple[Observation, ...]) -> dict:
         "description": c.description,
         "plant": c.plant,
         "engine_profile": c.engine_profile,
+        "software_configuration": c.software_configuration,
+        "compatibility_issues": [
+            issue.code for issue in plan.profile.compatibility_issues
+        ],
         "execution": execution,
         "verdict": verdict,
         "ended_utc": datetime.now(timezone.utc).isoformat(),

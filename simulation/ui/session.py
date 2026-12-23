@@ -172,6 +172,9 @@ class LiveSession(QThread):
                 "scheduler": sim.select_scheduler_preset,
             }[name](args[0])
             self._config = None
+            if name == "profile":
+                self._playing = False
+                return f"Installed {sim.service.engine_definition.display_name} at 0 s. P1000-PRO FADEC unchanged."
         elif name == "record":
             path = sim.service.start_recording(args[0] or None)
             self._saved_scenario_path = ""

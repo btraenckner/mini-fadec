@@ -3,8 +3,6 @@
 from dataclasses import replace
 
 from simulation.operation.engine_state import EngineOperatingState
-from simulation.plants.config import PlantSelectionConfig
-from simulation.plants.types import PlantModelKind
 from simulation.protection.types import ProtectionLimiter
 from simulation.scenarios.actions import (
     AddMarkerAction,
@@ -1081,9 +1079,6 @@ def pathsim_smoke_scenario() -> Scenario:
         requirements=_pathsim_requirements("REQ-PLANT-PS-001"),
         tags=("pathsim", "plant", "smoke", "development"),
         recording=RecordingConfiguration(run_name="pathsim_smoke"),
-        plant_config_override=PlantSelectionConfig(
-            model=PlantModelKind.PATHSIM_GREYBOX_V1
-        ),
     )
 
 
@@ -1134,9 +1129,6 @@ def pathsim_startup_lifecycle_scenario() -> Scenario:
         recording=RecordingConfiguration(run_name="pathsim_startup_lifecycle"),
         expected_terminal_condition=EngineStateEqualsCondition(
             EngineOperatingState.IDLE
-        ),
-        plant_config_override=PlantSelectionConfig(
-            model=PlantModelKind.PATHSIM_GREYBOX_V1
         ),
     )
 
@@ -1194,9 +1186,6 @@ def pathsim_fuel_step_scenario() -> Scenario:
         ),
         tags=("pathsim", "plant", "development", "transient"),
         recording=RecordingConfiguration(run_name="pathsim_fuel_step"),
-        plant_config_override=PlantSelectionConfig(
-            model=PlantModelKind.PATHSIM_GREYBOX_V1
-        ),
     )
 
 

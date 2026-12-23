@@ -325,7 +325,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
     }
     assert requirements["test_case_catalog"] == {
         "catalog_id": "MINI-FADEC-TEST-CASES",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "status": "DRAFT",
     }
     assert requirements["traceability"] == {
@@ -340,7 +340,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
         "Requirements baseline: MINI-FADEC-CONTROL-REQ v0.1.0 (DRAFT)"
         in report_text
     )
-    assert "Test-case catalog: MINI-FADEC-TEST-CASES v0.2.0 (DRAFT)" in report_text
+    assert "Test-case catalog: MINI-FADEC-TEST-CASES v0.3.0 (DRAFT)" in report_text
     assert "Formal test cases: none linked" in report_text
     assert "Baseline requirements: none linked" in report_text
     assert "REQ-TEST-001" in report_text
@@ -350,7 +350,7 @@ def test_reports_metadata_and_json_are_complete_and_standards_compliant(
     assert metadata["requirements_baseline_version"] == "0.1.0"
     assert metadata["requirements_baseline_status"] == "DRAFT"
     assert metadata["test_case_catalog_id"] == "MINI-FADEC-TEST-CASES"
-    assert metadata["test_case_catalog_version"] == "0.2.0"
+    assert metadata["test_case_catalog_version"] == "0.3.0"
     assert metadata["test_case_catalog_status"] == "DRAFT"
     assert metadata["formal_test_case_ids"] == []
     assert metadata["baseline_requirement_ids"] == []

@@ -6,7 +6,8 @@ import re
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
-from simulation.configuration.compatibility import validate_engine_fadec_compatibility
+from simulation.configuration.compatibility import validate_sil_configuration
+from simulation.configuration.profile_types import EngineConfigurationProfile
 from simulation.configuration.profiles import (
     JETCAT_P1000_PRO_PROFILE_ID,
     get_engine_profile,
@@ -85,8 +86,13 @@ CAMPAIGNS = {
         ),
         _builtin(
             "standard",
-            "JetCat P1000-PRO PathSim SIL regression",
+            "JetCat PathSim SIL regression with fixed P1000-PRO FADEC",
             scenario_groups=("regression",),
+        ),
+        _builtin(
+            "engine-response",
+            "Throttle schedule and 70% step with fixed P1000-PRO FADEC",
+            test_cases=("TC-SPD-001", "TC-SPD-002"),
         ),
         _builtin(
             "pathsim",
@@ -143,6 +149,7 @@ class Plan:
     tests: tuple[str, ...]
     scenarios: tuple[Scenario, ...]
     executions: tuple[Observation, ...]
+    profile: EngineConfigurationProfile
 
 
 def _check_fields(c: Campaign) -> None:
@@ -199,7 +206,7 @@ def validate(c: Campaign) -> Plan:
         plant=plant_selection_for(model, base=profile.engine_definition.plant),
     )
     cal = profile.fadec_calibration
-    validate_engine_fadec_compatibility(definition, cal)
+    validate_sil_configuration(definition, cal, profile_id=profile.profile_id)
     software = f"{cal.calibration_id}@{cal.calibration_version}"
     if c.software_configuration not in ("profile", software):
         raise ValueError(f"Software configuration must match {software}")
@@ -293,4 +300,4 @@ def validate(c: Campaign) -> Plan:
                     )
                 )
     build_trace((), profile.profile_id, model, tests)
-    return Plan(c, tests, tuple(scenarios), tuple(executions))
+    return Plan(c, tests, tuple(scenarios), tuple(executions), profile)

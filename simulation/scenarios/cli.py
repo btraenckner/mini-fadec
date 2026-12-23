@@ -4,6 +4,7 @@ import argparse
 import json
 from collections.abc import Sequence
 
+from simulation.configuration.profiles import get_engine_profile, list_engine_profiles
 from simulation.plants.factory import list_plant_models, plant_selection_for
 from simulation.scenarios.library import (
     get_scenario,
@@ -46,6 +47,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
         "--scheduler",
         choices=_scheduler_preset_names(),
     )
+    for sub in (run_parser, run_all_parser):
+        sub.add_argument(
+            "--profile",
+            choices=[p.profile_id for p in list_engine_profiles()],
+            help="Select the physical engine. The P1000-PRO controller stays fixed.",
+        )
     parsed = parser.parse_args(arguments)
 
     try:
@@ -64,14 +71,18 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if parsed.command == "run":
             result = ScenarioRunner(
                 scheduler_preset=parsed.scheduler,
+                engine_profile=parsed.profile,
                 plant_config=(
-                    plant_selection_for(parsed.plant)
+                    plant_selection_for(
+                        parsed.plant,
+                        base=get_engine_profile(parsed.profile).engine_definition.plant
+                        if parsed.profile
+                        else None,
+                    )
                     if parsed.plant is not None
                     else None
                 ),
-            ).run_scenario(
-                get_scenario(parsed.scenario)
-            )
+            ).run_scenario(get_scenario(parsed.scenario))
             _print_result(result)
             return 0 if result.overall_status is ScenarioOverallStatus.PASS else 1
     except KeyError as error:
@@ -79,7 +90,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     results = tuple(
         ScenarioRunner(
-            scheduler_preset=parsed.scheduler
+            scheduler_preset=parsed.scheduler,
+            engine_profile=parsed.profile,
         ).run_scenario(scenario)
         for scenario in list_scenarios()
     )

@@ -1,4 +1,9 @@
-# JetCat P1000-PRO grey-box equations
+# JetCat grey-box equations
+
+The values below describe the P1000-PRO baseline. The [P550-PRO parameter
+set](../configuration/real_engine_profiles.md#p550-pro-comparison-plant)
+uses the same equations with 1,650 mL/min and 83,000 rpm as its
+normalization constants, a separate thrust map and refitted load coefficients.
 
 The plant has three continuous states. `f` is effective fuel divided by
 3,200 mL/min, `n` is shaft speed divided by 61,500 rpm, and `T` is gas

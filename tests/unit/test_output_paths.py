@@ -15,7 +15,7 @@ def test_output_defaults_and_overrides(monkeypatch, tmp_path):
     root = tmp_path / "my data"
     monkeypatch.setenv("MINI_FADEC_DATA_DIR", str(root))
     campaign = Campaign(
-        "sample", "check", "0.1.0", "0.2.0", test_cases=("TC-START-001",)
+        "sample", "check", "0.1.0", "0.3.0", test_cases=("TC-START-001",)
     )
     model = WorkbenchModel()
     try:

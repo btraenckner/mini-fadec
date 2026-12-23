@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Catalog ID | `MINI-FADEC-TEST-CASES` |
-| Version | `0.2.0` |
+| Version | `0.3.0` |
 | Status | `DRAFT` |
 | Requirements baseline | `MINI-FADEC-CONTROL-REQ` version `0.1.0` |
 | Machine-readable source | `simulation/verification/test_cases.py` |
@@ -24,8 +24,10 @@ procedure, maximum duration, termination condition, observed signals,
 acceptance criteria, scenario links, and automated-test references.
 
 All nominal cases use 15 °C, 101,325 Pa and random seed 0. Catalogue
-0.2.0 limits execution to JetCat P1000-PRO with PathSim and its matched
-calibration. The baseline and acceptance criteria remain unchanged.
+0.3.0 covers the JetCat P1000-PRO baseline and the P550-PRO comparison.
+Both use PathSim and the P1000-PRO FADEC. The baseline and thresholds
+remain unchanged. The [comparison procedure](engine_comparison.md)
+distinguishes engine schedule fit from tracking the configured target.
 
 `EXECUTABLE_SCENARIO` identifies an available procedure. `PARTIAL_AUTOMATION`
 records remaining evidence gaps even when some procedures can run.

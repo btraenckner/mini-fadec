@@ -459,12 +459,17 @@ class DashboardSimulation:
         result = self._scenario_result if self.scenario_mode_active else None
         self.service.stop_recording()
         self.service.start_new_session()
+        self._reset_manual_controls()
+        return result
+
+    def _reset_manual_controls(self) -> None:
+        """Discard inputs and fractional elapsed time from the previous engine."""
+
         self.coordinator = self.service.coordinator
         self.controls.set_throttle(0.0)
         self.controls.consume_request()
         self._clear_scenario()
         self.return_to_manual_mode()
-        return result
 
     def advance(self, elapsed_wall_time_s: float) -> EngineSimulationSnapshot:
         """Advance fixed simulation steps represented by elapsed wall time."""
@@ -723,14 +728,13 @@ class DashboardSimulation:
         return list_engine_profiles()
 
     def select_engine_profile(self, profile_id: str) -> str:
-        """Select a fresh engine and FADEC pair while execution is stopped."""
+        """Swap the physical plant while keeping the registered SIL controller."""
 
         if self.scenario_is_running:
             raise RuntimeError("engine profile cannot change during a scenario")
         selected = self.service.select_engine_profile(profile_id)
-        self.coordinator = self.service.coordinator
-        self.history.clear()
-        self.history.append(self.service.get_latest_snapshot())
+        if self.coordinator is not self.service.coordinator:
+            self._reset_manual_controls()
         return selected.profile_id
 
     def get_engine_profile_metadata(self) -> dict[str, object]:

@@ -23,8 +23,10 @@ from simulation.configuration.profile_types import (
 )
 from simulation.configuration.profiles import (
     JETCAT_P1000_PRO_PROFILE_ID,
+    JETCAT_P550_PRO_PROFILE_ID,
     get_engine_profile,
     jetcat_p1000_pro_profile,
+    jetcat_p550_pro_profile,
     list_engine_profiles,
 )
 
@@ -42,8 +44,10 @@ __all__ = (
     "FadecCalibration",
     "FuelProtectionCalibration",
     "JETCAT_P1000_PRO_PROFILE_ID",
+    "JETCAT_P550_PRO_PROFILE_ID",
     "get_engine_profile",
     "jetcat_p1000_pro_profile",
+    "jetcat_p550_pro_profile",
     "list_engine_profiles",
     "validate_engine_fadec_compatibility",
 )

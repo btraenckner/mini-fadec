@@ -29,14 +29,16 @@ from simulation.plants.types import (
 
 
 class PathSimGreyBoxEngineModel:
-    """Single-spool JetCat P1000-PRO grey-box simulation."""
+    """Single-spool JetCat grey-box simulation for the selected engine."""
 
     MODEL_VERSION = "1.0.0"
 
     @classmethod
-    def running_at_idle(cls) -> "PathSimGreyBoxEngineModel":
+    def running_at_idle(
+        cls, configuration: PathSimGreyBoxConfig | None = None
+    ) -> "PathSimGreyBoxEngineModel":
         """ISA idle initialization for standalone bench studies, never cold-start campaigns."""
-        config = PathSimGreyBoxConfig()
+        config = configuration or PathSimGreyBoxConfig()
         initial = PathSimInitialConditions(
             effective_fuel=config.idle_fuel_flow_ml_min
             / config.maximum_fuel_flow_ml_min,
@@ -247,7 +249,7 @@ class PathSimGreyBoxEngineModel:
                 "gas_temperature_c",
             ),
             "model_assumptions": (
-                "P1000-PRO ISA endpoints, approximate 2021 part-load RPM curve, assumed lag and torque dynamics",
+                "Engine-specific ISA endpoints and thrust map with assumed lag and torque dynamics",
                 "Single normalized spool with effective torque coefficients",
                 "Combustion support depends only on plant inputs and states",
                 "Combustion temperature rise is bounded by configuration",

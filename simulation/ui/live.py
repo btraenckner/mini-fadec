@@ -114,7 +114,7 @@ class LivePage(Page):
             "Engine setup",
             lambda: self.tabs.setCurrentIndex(2),
             "cog-outline",
-            hint="Inspect the JetCat model and set scheduler timing",
+            hint="Swap JetCat engines and set scheduler timing while OFF",
         )
         self.faults_button = button(
             "Sensor faults",
@@ -434,7 +434,10 @@ class LivePage(Page):
         w, box = panel()
         self.profile = combo(
             "Engine profile",
-            [(x.display_name, x.profile_id) for x in sim.available_engine_profiles()],
+            [
+                (x.selection_label, x.profile_id)
+                for x in sim.available_engine_profiles()
+            ],
         )
         self.plant = combo(
             "Plant model",
@@ -496,6 +499,8 @@ class LivePage(Page):
         self.send("runner" if runner else "manual", self.scenario.currentData())
 
     def send(self, name, *args):
+        if name == "profile" and self.frame and self.frame.profile == args[0]:
+            return
         if name != "throttle":
             if name in self.pending:
                 return
@@ -560,7 +565,7 @@ class LivePage(Page):
         elif name != "throttle":
             if name == "restart" or not self.frame or not self.frame.restart_required:
                 self.notice.hide()
-            if name == "restart":
+            if name in ("restart", "profile"):
                 select(self.mode, "manual")
                 with QSignalBlocker(self.throttle):
                     self.throttle.setValue(0)
@@ -626,14 +631,14 @@ class LivePage(Page):
                 "Return to manual control to change the engine or inject sensor faults."
             )
         elif rec:
-            reason = "Stop recording to change timing. Restart sim saves the recording first."
+            reason = "Stop recording to change engine or timing. Restart sim saves the recording first."
         elif f and f.snapshot.operating_state.value == "FAULT":
             reason = (
                 "Reset FADEC requires a stopped rotor and valid sensors. "
                 "Restart sim starts over at 0 s."
             )
         elif f and f.snapshot.operating_state.value != "OFF":
-            reason = "Timing unlocks at OFF. Restart sim starts over at 0 s."
+            reason = "Engine and timing unlock at OFF. Restart sim starts over at 0 s."
         else:
             reason = ""
         self.play.setToolTip(
@@ -641,10 +646,10 @@ class LivePage(Page):
         )
         self.setup_hint.setText(
             reason
-            or "JetCat P1000-PRO · PathSim. Changing timing resets the simulation, history and faults."
+            or "Changing engines resets the run and clears faults. Both use the same P1000-PRO FADEC."
         )
         for field in self.config:
-            field.setEnabled(field is self.scheduler and ready and not reason)
+            field.setEnabled(field is not self.plant and ready and not reason)
 
     def refresh(self):
         f = self.session.take()
@@ -672,9 +677,13 @@ class LivePage(Page):
         ):
             if not field.view().isVisible() and field.currentData() != value:
                 select(field, value)
+        comparison = bool(f.profile_info.get("compatibility_issues"))
+        name = f.profile_info.get("display_name", "Custom engine")
         self.info.setText(
-            f"{f.profile or 'Custom engine'}   /   {s.plant_display_name}\n{s.scheduler_preset}   ·   {s.scheduler_base_tick_s * 1000:g} ms   ·   {f.profile_info.get('fidelity', '')}"
+            f"{name}   /   {s.plant_display_name}\n{s.scheduler_preset}   ·   {s.scheduler_base_tick_s * 1000:g} ms   ·   {f.profile_info.get('fidelity', '')}"
+            + ("\nComparison only · P1000-PRO FADEC on P550-PRO" if comparison else "")
         )
+        prop(self.info, "tone", "warn" if comparison else "")
         rec = f.summary
         self.counts.setVisible(bool(rec and not f.progress))
         if rec:
