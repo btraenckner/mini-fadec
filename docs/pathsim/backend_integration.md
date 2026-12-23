@@ -7,14 +7,10 @@ plant exposes stable identity, current `EngineState`, `reset`, one-interval
 `step`, immutable `PlantDiagnostics`, and fresh JSON-serializable metadata. No
 PathSim block, solver, register, or simulation object crosses this boundary.
 
-`PlantSelectionConfig` owns immutable grouped configuration for both backends.
-`PlantModelKind` provides the persistence IDs `first_order` and
-`pathsim_greybox_v1`. `create_engine_plant` is a small explicit factory; it does
-not scan modules and never falls back to another model.
-
-The existing first-order class implements this boundary in place, preserving
-its old module import and equations. It remains the default and regression
-reference.
+`PlantSelectionConfig` holds one immutable `PathSimGreyBoxConfig`.
+The sole persistence ID is `pathsim_greybox_v1`. The factory rejects
+retired or unknown IDs. Older recordings remain readable with their
+original model IDs and version metadata.
 
 ## PathSim adapter and one-step execution
 
@@ -36,15 +32,21 @@ into project-owned immutable types.
 
 The adapter maps any construction/integration exception to
 `PlantSimulationError`. The model adds current time, states, and held inputs.
-There is no silent first-order fallback.
+An integration failure ends the affected execution.
 
 ## Scheduler ownership and synchronization
 
 The central deterministic scheduler calls the plant task once per release
 with the held post-protection actuator command and exact task period. The plant
-advances only that interval. Both the adapter and coordinator compare expected
-time against PathSim time with a strict floating-point tolerance; divergence
-raises `PlantSimulationError`.
+advances only that interval. The adapter checks each RK4 substep against its
+requested duration before correcting the clock. A stalled, non-finite or
+incorrect advance raises `PlantSimulationError`.
+
+Repeatedly adding 0.001 s to a floating-point clock used to accumulate enough
+roundoff to trigger a false mismatch near 96.45 s. The adapter now carries
+the lost fraction into the next interval with compensated summation. The
+RK4 step size stays fixed. The coordinator independently compares the plant
+clock with integer scheduler time after every plant release.
 
 The controller, protection manager, state machine, and sensor validation remain
 outside the plant. Sensor models continue to consume engine truth only after a
@@ -63,40 +65,28 @@ The service permits plant selection only while the engine is OFF and recording
 is inactive. A successful selection creates a fresh coordinator. A production
 plant error finalizes an active recording as incomplete, fails a scenario with
 the diagnostic reason, or stops dashboard advancement and displays the error.
+The [Restart sim action](../verification/workbench.md#restart-the-live-simulation)
+rebuilds the runtime because a failed release can leave a partially executed tick.
 
 ## Diagnostics and artifacts
 
 Every snapshot includes plant ID, display name, model version, plant time, and
 plant call count. A typed optional PathSim diagnostics object contains the
 three states, combustion effectiveness, torque/load terms, equilibrium
-temperature, solver steps/evaluations, and PathSim version. First-order
-snapshots keep this object `None`.
-
-Telemetry uses one stable schema for both backends. PathSim columns are blank
-for first-order runs. Run metadata stores static configuration, actual initial
-conditions, solver settings/API, package version, assumptions, and limitations.
-Scenario results/reports and the run-inspection utility identify the effective
-plant.
+temperature, solver steps/evaluations and PathSim version. Metadata stores
+static configuration, initial conditions, solver settings, versions,
+assumptions and limitations. Historical telemetry keeps its original schema.
 
 ## Dashboard and scenarios
 
-The dashboard selector invokes the same service/factory as other clients. It
-cannot manipulate PathSim blocks or arbitrary state. Parameters are read-only
-in the dashboard. Selection follows this order.
-
-1. typed scenario `plant_config_override`,
-2. runner/application/CLI selection,
-3. the project default first-order plant.
-
-Regression procedures default to first-order. The campaign validator checks
-any locked selection before binding the requested backend to the scenario.
-The `system-pathsim` campaign exercises the shared regression library with
-the same control calibration and procedure deadlines. The smoke, provisional
-lifecycle and fuel-step scenarios form the separate `pathsim` development
-group. Passing those procedures gives no integrated regression credit.
+The dashboard displays the single JetCat profile and model. Live controls
+can change the scheduler, apply faults and record. The scheduler cannot
+change while running or recording. All scenarios construct the same model.
+The three `pathsim` development checks remain separate from the integrated
+`standard` campaign. `system-pathsim` is retained for existing scripts
+and uses the same regression procedures as `standard`.
 
 The adapter retains the first solver time for each guard and saturation
-until reset. Both plant implementations expose diagnostics through the
-common snapshot and result interfaces. At finalization the runner also reads
-the final plant diagnostics to cover releases after the last snapshot.
+until reset. The runner reads final plant diagnostics to cover releases
+after the last snapshot.
 See [model validity and evidence](model_equations.md#guard-evidence).

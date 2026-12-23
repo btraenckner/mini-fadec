@@ -14,8 +14,8 @@ def main() -> None:
     ambient_conditions = AmbientConditions()
 
     engine_state = EngineState(
-        rotor_speed_rpm=39_000.0,
-        exhaust_temperature_c=450.0,
+        rotor_speed_rpm=19_000.0,
+        exhaust_temperature_c=480.0,
     )
 
     sensor_data = SensorData(
@@ -23,12 +23,12 @@ def main() -> None:
         exhaust_temperature_c=engine_state.exhaust_temperature_c,
     )
 
-    control_request = ControlRequest(throttle_command=0.5)
-    actuator_command = ActuatorCommand(fuel_command=0.3)
+    control_request = ControlRequest(throttle_command=0.0)
+    actuator_command = ActuatorCommand(fuel_command=550.0 / 3_200.0)
 
     engine_outputs = EngineOutputs(
-        estimated_thrust_n=6.0,
-        estimated_fuel_flow_ml_min=120.0,
+        estimated_thrust_n=45.0,
+        estimated_fuel_flow_ml_min=550.0,
     )
 
     print("Ambient conditions:", ambient_conditions)

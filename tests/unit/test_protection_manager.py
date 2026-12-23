@@ -186,7 +186,7 @@ def test_apply_reports_arbitration_diagnostics_and_valid_bounds() -> None:
     result = manager.apply(
         requested_fuel_command=0.7,
         sensor_data=ValidatedSensorData(
-            rotor_speed_rpm=80_000.0,
+            rotor_speed_rpm=40_250.0,
             exhaust_temperature_c=640.0,
         ),
         context=ProtectionContext(
@@ -207,7 +207,7 @@ def test_reset_clears_retained_arbitration_state() -> None:
         fuel_enabled=True,
     )
     sensor_data = ValidatedSensorData(
-        rotor_speed_rpm=80_000.0,
+        rotor_speed_rpm=40_250.0,
         exhaust_temperature_c=640.0,
     )
     manager.apply(0.8, sensor_data, context, 0.01)
@@ -224,7 +224,7 @@ def test_manager_rejects_invalid_time_step(time_step_s: float) -> None:
     with pytest.raises(ValueError, match="time_step_s"):
         ProtectionManager().apply(
             0.5,
-            ValidatedSensorData(80_000.0, 600.0),
+            ValidatedSensorData(40_250.0, 600.0),
             ProtectionContext(EngineOperatingState.RUNNING, True),
             time_step_s,
         )

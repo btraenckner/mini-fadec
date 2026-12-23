@@ -1,9 +1,8 @@
 # PathSim in Mini-FADEC
 
-Mini-FADEC uses PathSim 0.24.0 as one selectable physical engine-plant
-backend. It integrates a transparent three-state nonlinear grey-box model and
-returns the same project-owned `EngineState` and `EngineOutputs` types as the
-first-order reference plant.
+Mini-FADEC uses PathSim 0.24.0 to integrate a single three-state
+[JetCat P1000-PRO model](model_equations.md). The workbench, test runner
+and command-line applications all use this plant.
 
 PathSim models only physical response. The Mini-FADEC deterministic scheduler
 remains the sole time authority and continues to execute the state machine,
@@ -16,20 +15,15 @@ sample the new engine truth. PathSim never runs a second application loop.
 The production boundary is under `simulation/plants/`:
 
 - `interfaces.py` defines the project-owned `EnginePlant` protocol.
-- `factory.py` explicitly constructs one of the two registered backends.
-- `first_order/` configures the regression-reference model.
-- `pathsim_greybox/` contains configuration, equations, the PathSim adapter,
-  and the initial nonlinear model.
+- `factory.py` constructs the registered `pathsim_greybox_v1` plant.
+- `pathsim_greybox/` contains the configuration, equations and solver adapter.
 
-All PathSim parameters are **unvalidated development assumptions**. The model
-is educational and is not a validated representation of a particular
-commercial engine.
-
-The [model capability matrix](../verification/model_suitability.md) scopes
-the integrated candidate. Use `python -m simulation.campaigns run pathsim`
-for isolated development scenarios and `python -m simulation.campaigns run system-pathsim`
-for the full integrated assessment with the original regression procedures.
-Investigate discrepancies using [recorded evidence](../verification/workbench.md).
+See the [public inputs and assumptions](../configuration/real_engine_profiles.md)
+and [capability matrix](../verification/model_suitability.md). Run
+`python -m simulation.campaigns run pathsim` for isolated plant checks or
+`python -m simulation.campaigns run standard` for integrated verification.
+`python -m simulation.tools.jetcat_fidelity` prints the
+[ISA step comparison](../verification/integrated_findings.md) as JSON.
 
 ## Setup and examples
 
@@ -47,8 +41,9 @@ python -m simulation.examples.pathsim.02_greybox_open_loop
 python -m simulation.examples.pathsim.03_compare_plant_models
 ```
 
-The plotting examples write to `~/Mini-FADEC Data/plots/examples/pathsim/` by default. The comparison intentionally
-demonstrates structural differences; the models are not expected to match.
+The plotting examples write to `~/Mini-FADEC Data/plots/examples/pathsim/`
+by default. The third compares ISA sea level with an 80 kPa pressure input
+using the same JetCat model. Only estimated thrust changes with pressure.
 
 List or run PathSim scenarios with the shared scenario CLI:
 
@@ -58,6 +53,6 @@ python -m simulation.scenarios.cli run SCN-PLANT-PS-001 \
   --plant pathsim_greybox_v1
 ```
 
-In **Live simulation**, use manual mode and open **Setup → Plant**. Select
-**PathSim nonlinear grey-box v1** while OFF with recording stopped. Inspect
-the configuration in Setup and the live solver values in **Details**.
+In **Live simulation**, open **Engine setup** to inspect the fixed model
+and **Details** to see live solver values. Change scheduling only when OFF
+in manual mode with recording stopped.

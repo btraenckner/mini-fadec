@@ -4,8 +4,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from simulation.core.types import ActuatorCommand, AmbientConditions
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.paths import example_plot
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.ui.design import plot_style
 
 
@@ -13,7 +13,7 @@ def fuel_command_schedule(time_s: float) -> float:
     """Return the commanded normalized fuel input."""
 
     if time_s < 1.0:
-        return 0.0
+        return 550.0 / 3_200.0
 
     return 1.0
 
@@ -22,7 +22,7 @@ def main() -> None:
     time_step_s = 0.01
     simulation_duration_s = 6.0
 
-    engine_model = FirstOrderEngineModel.running_at_idle()
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
     ambient_conditions = AmbientConditions()
 
     times_s = np.arange(

@@ -1,7 +1,7 @@
 """PathSim-backed nonlinear grey-box physical engine model."""
 
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from simulation.core.types import (
     ActuatorCommand,
@@ -10,7 +10,10 @@ from simulation.core.types import (
     EngineState,
 )
 from simulation.plants.pathsim_greybox.adapter import PathSimEngineAdapter
-from simulation.plants.pathsim_greybox.config import PathSimGreyBoxConfig
+from simulation.plants.pathsim_greybox.config import (
+    PathSimGreyBoxConfig,
+    PathSimInitialConditions,
+)
 from simulation.plants.pathsim_greybox.equations import (
     GreyBoxInputs,
     GreyBoxStateVector,
@@ -26,9 +29,21 @@ from simulation.plants.types import (
 
 
 class PathSimGreyBoxEngineModel:
-    """Initial unvalidated nonlinear educational engine-plant backend."""
+    """Single-spool JetCat P1000-PRO grey-box simulation."""
 
-    MODEL_VERSION = "0.2.0"
+    MODEL_VERSION = "1.0.0"
+
+    @classmethod
+    def running_at_idle(cls) -> "PathSimGreyBoxEngineModel":
+        """ISA idle initialization for standalone bench studies, never cold-start campaigns."""
+        config = PathSimGreyBoxConfig()
+        initial = PathSimInitialConditions(
+            effective_fuel=config.idle_fuel_flow_ml_min
+            / config.maximum_fuel_flow_ml_min,
+            normalized_speed=config.idle_speed_rpm / config.maximum_speed_rpm,
+            gas_temperature_c=480.0,
+        )
+        return cls(replace(config, initial_conditions=initial))
 
     def __init__(
         self,
@@ -55,9 +70,8 @@ class PathSimGreyBoxEngineModel:
             self._latest_inputs,
             self.configuration,
         )
-        self._latest_outputs = EngineOutputs(
-            estimated_thrust_n=0.0,
-            estimated_fuel_flow_ml_min=0.0,
+        self._latest_outputs = calculate_outputs(
+            initial_state, self._latest_inputs, self.configuration
         )
 
     @property
@@ -98,7 +112,9 @@ class PathSimGreyBoxEngineModel:
             self._latest_inputs,
             self.configuration,
         )
-        self._latest_outputs = EngineOutputs(0.0, 0.0)
+        self._latest_outputs = calculate_outputs(
+            initial_state, self._latest_inputs, self.configuration
+        )
 
     def step(
         self,
@@ -231,14 +247,14 @@ class PathSimGreyBoxEngineModel:
                 "gas_temperature_c",
             ),
             "model_assumptions": (
-                "All parameters are unvalidated development assumptions",
+                "P1000-PRO ISA endpoints, approximate 2021 part-load RPM curve, assumed lag and torque dynamics",
                 "Single normalized spool with effective torque coefficients",
                 "Combustion support depends only on plant inputs and states",
                 "Combustion temperature rise is bounded by configuration",
                 "Ambient pressure applies only a bounded thrust correction",
             ),
             "model_limitations": (
-                "Not a validated model of a specific turbine engine",
+                "No independent transient validation or ECU identification",
                 "No compressor or turbine maps",
                 "No surge, choking, chemistry, or multi-spool dynamics",
                 "Fixed-step RK4 is not intended for stiff dynamics",

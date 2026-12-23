@@ -1,4 +1,4 @@
-"""Selectable physical engine-plant backends."""
+"""JetCat PathSim plant interfaces and diagnostics."""
 
 from simulation.plants.interfaces import EnginePlant
 from simulation.plants.types import (

@@ -1,3 +1,13 @@
+# ADR 001 — Engine model
+
+The initial two-state model has been superseded. Phase 2 uses one
+[JetCat PathSim model](../pathsim/overview.md), adding effective fuel lag
+to shaft speed and EGT. The project scheduler retains time authority.
+The [integrated findings](../verification/integrated_findings.md)
+explain the decision and its limits.
+
+## Original decision
+
 Decision:
 Use a two-state grey-box engine model.
 
@@ -13,10 +23,3 @@ Excluded:
 - detailed compressor maps
 - combustion chemistry
 - spool-resolved thermodynamics
-
-## Current scope
-
-This decision continues to describe the first-order reference. The selectable
-[nonlinear candidate](../pathsim/overview.md) also models effective fuel lag.
-Both implementations use the common plant interface and the same logical
-time authority.

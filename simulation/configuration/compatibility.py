@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from simulation.configuration.engine_definition import EngineDefinition
 from simulation.configuration.fadec_calibration import FadecCalibration
-from simulation.plants.types import PlantModelKind
 
 
 @dataclass(frozen=True)
@@ -70,43 +69,36 @@ def validate_engine_fadec_compatibility(
         )
 
     plant = engine_definition.plant
-    if plant.model is PlantModelKind.FIRST_ORDER:
-        plant_parameters = plant.first_order.parameters
-        plant_idle_speed_rpm = plant_parameters.idle_speed_rpm
-        if not _equal(plant_idle_speed_rpm, envelope.idle_speed_rpm):
-            add(
-                "plant_idle_speed",
-                "first-order plant idle speed does not match the engine "
-                "operating envelope",
-            )
-        plant_maximum_speed_rpm = plant_parameters.maximum_speed_rpm
-        if (
-            state_machine.ignition_enable_speed_rpm
-            < plant_parameters.ignition_enable_speed_rpm
+    for name in (
+        "idle_speed_rpm",
+        "maximum_speed_rpm",
+        "idle_thrust_n",
+        "maximum_thrust_n",
+        "idle_fuel_flow_ml_min",
+        "maximum_fuel_flow_ml_min",
+    ):
+        published = getattr(engine_definition.hardware, name)
+        if published is not None and not _equal(
+            getattr(plant.pathsim, name), published
         ):
             add(
-                "plant_ignition_speed",
-                "FADEC enables ignition below the plant light-off speed",
+                "plant_anchor",
+                f"PathSim {name} differs from the hardware specification",
             )
-        if (
-            state_machine.start_fuel_command
-            < plant_parameters.minimum_light_off_fuel_command
-        ):
-            add(
-                "plant_light_off_fuel",
-                "FADEC start fuel is below the plant light-off requirement",
-            )
-    else:
-        plant_maximum_speed_rpm = plant.pathsim.maximum_speed_rpm
-        minimum_lightoff_speed_rpm = (
-            plant.pathsim.minimum_lightoff_speed_ratio
-            * plant.pathsim.maximum_speed_rpm
+    plant_maximum_speed_rpm = plant.pathsim.maximum_speed_rpm
+    minimum_lightoff_speed_rpm = (
+        plant.pathsim.minimum_lightoff_speed_ratio * plant_maximum_speed_rpm
+    )
+    if state_machine.ignition_enable_speed_rpm < minimum_lightoff_speed_rpm:
+        add(
+            "plant_ignition_speed",
+            "FADEC enables ignition below the plant light-off speed",
         )
-        if state_machine.ignition_enable_speed_rpm < minimum_lightoff_speed_rpm:
-            add(
-                "plant_ignition_speed",
-                "FADEC enables ignition below the plant light-off speed",
-            )
+    if not _equal(plant.pathsim.idle_speed_rpm, envelope.idle_speed_rpm):
+        add(
+            "plant_idle_speed",
+            "PathSim idle speed does not match the engine operating envelope",
+        )
     if not _equal(
         plant_maximum_speed_rpm,
         envelope.maximum_continuous_speed_rpm,

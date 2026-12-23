@@ -6,7 +6,7 @@ from enum import Enum
 from math import isfinite
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFormLayout,
     QGridLayout,
@@ -101,6 +101,12 @@ class LivePage(Page):
         self.timer.setInterval(100)
         self.timer.start()
         self.play = button("Resume", self.toggle, "play-pause")
+        self.restart = button(
+            "Restart sim",
+            self.confirm_restart,
+            "restart",
+            hint="Reset the entire simulation to 0 s, paused with the engine OFF.",
+        )
         self.status = label("STARTING", "heading")
         self.time = label("0.000 s", "readout")
         self.charts = Charts()
@@ -108,7 +114,7 @@ class LivePage(Page):
             "Engine setup",
             lambda: self.tabs.setCurrentIndex(2),
             "cog-outline",
-            hint="Select an engine profile, plant model and scheduler",
+            hint="Inspect the JetCat model and set scheduler timing",
         )
         self.faults_button = button(
             "Sensor faults",
@@ -116,18 +122,24 @@ class LivePage(Page):
             "alert-outline",
             hint="Inject or clear rotor speed and EGT faults in manual mode",
         )
+        self.plot_actions = (
+            button("Fit plots", self.charts.reset, "fit-to-screen-outline"),
+            button(
+                "Export",
+                lambda: self.charts.export(self.logged.emit),
+                "tray-arrow-down",
+            ),
+        )
+        for action in self.plot_actions:
+            action.setAccessibleName(action.text())
         for w in [
             self.setup_button,
             self.faults_button,
             self.status,
             self.time,
             self.play,
-            button("Reset view", self.charts.reset, "fit-to-screen-outline"),
-            button(
-                "Export",
-                lambda: self.charts.export(self.logged.emit),
-                "tray-arrow-down",
-            ),
+            self.restart,
+            *self.plot_actions,
         ]:
             self.top.addWidget(w)
         self.values = []
@@ -170,16 +182,20 @@ class LivePage(Page):
         self.mode.currentIndexChanged.connect(self.change_mode)
         self.engine, actions = panel()
         self.engine_buttons = []
-        for title, kind in [
-            ("Start", "primary"),
-            ("Shutdown", ""),
-            ("Fault", "danger"),
-            ("Reset", ""),
+        for title, command, kind in [
+            ("Start", "start", "primary"),
+            ("Shutdown", "shutdown", ""),
+            ("Fault", "fault", "danger"),
+            ("Reset FADEC", "reset", ""),
         ]:
-            b = button(title, lambda k=title.lower(): self.send(k), kind=kind)
-            if title == "Fault":
+            b = button(title, lambda k=command: self.send(k), kind=kind)
+            if command == "fault":
                 b.setToolTip(
                     "Request an engine fault. Use Sensor faults for RPM or EGT failures."
+                )
+            elif command == "reset":
+                b.setToolTip(
+                    "Request a fault reset in this run. The simulation clock continues."
                 )
             self.engine_buttons.append(b)
         actions.addLayout(row(*self.engine_buttons))
@@ -295,6 +311,14 @@ class LivePage(Page):
         self.body.addWidget(self.panes, 1)
         self.controls()
         self.session.start()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = event.size().width() < 1024
+        self.setup_button.setText("Setup" if compact else "Engine setup")
+        self.faults_button.setText("Faults" if compact else "Sensor faults")
+        for action in self.plot_actions:
+            action.setText("" if compact else action.accessibleName())
 
     def cancel_scenario(self):
         if (
@@ -437,16 +461,39 @@ class LivePage(Page):
         box.addWidget(self.metadata)
         return w
 
+    def confirm_restart(self):
+        f = self.frame
+        if not f:
+            return
+        if not f.restart_required:
+            message = (
+                "Restart the simulation at 0 s? This clears live plots, throttle and faults. "
+                "The engine will be OFF and paused in manual control with the same settings and timing."
+            )
+            if f.recording:
+                message += "\n\nThe current recording will be stopped and saved."
+            elif f.progress and not f.result:
+                message += "\n\nThe active scenario will be cancelled and its partial results saved."
+            if (
+                QMessageBox.question(
+                    self,
+                    "Restart simulation?",
+                    message,
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+        self.send("restart")
+
     def toggle(self):
         if self.frame:
             self.send("play", not self.frame.playing)
 
     def change_mode(self):
         runner = self.mode.currentData() == "scenario"
-        self.engine.setVisible(not runner)
-        self.runner.setVisible(runner)
         self.send("runner" if runner else "manual", self.scenario.currentData())
-        self.controls()
 
     def send(self, name, *args):
         if name != "throttle":
@@ -490,15 +537,16 @@ class LivePage(Page):
 
     def inspect_run(self):
         f = self.frame
-        if f:
-            path = f.result.run_directory if f.result else f.recording_path
-            if path:
-                self.recordingReady.emit(Path(path))
+        if f and f.recording_path:
+            self.recordingReady.emit(Path(f.recording_path))
 
-    def failure(self, message):
+    def _show_error(self, message):
         self.notice.show()
         prop(self.notice, "tone", "bad")
         self.notice.setText(message)
+
+    def failure(self, message):
+        self._show_error(message)
         self.logged.emit(message, True)
 
     def ack(self, name, message, ok):
@@ -510,7 +558,19 @@ class LivePage(Page):
         if not ok:
             self.failure(message)
         elif name != "throttle":
-            self.notice.hide()
+            if name == "restart" or not self.frame or not self.frame.restart_required:
+                self.notice.hide()
+            if name == "restart":
+                select(self.mode, "manual")
+                with QSignalBlocker(self.throttle):
+                    self.throttle.setValue(0)
+                self.demand.setText("0 %")
+                self.notice.clear()
+                self.marker.clear()
+                self.suggest()
+                prop(self.value, "invalid", False)
+                self.charts.reset_cursor()
+                self.charts.reset()
             if message:
                 self.logged.emit(message, False)
         self.refresh()
@@ -520,10 +580,14 @@ class LivePage(Page):
         manual = self.mode.currentData() == "manual"
         running = bool(f and f.progress and not f.result)
         rec = bool(f and f.recording)
-        ready = bool(f and not self.pending and self.session.isRunning())
+        available = bool(f and not self.pending and self.session.isRunning())
+        failed = bool(f and f.restart_required)
+        ready = available and not failed
+        self.engine.setVisible(manual)
+        self.runner.setVisible(not manual)
         self.engine.setEnabled(ready and manual and not f.progress)
         self.mode.setEnabled(ready and not running and not rec)
-        allow_faults = bool(manual and f and not f.progress)
+        allow_faults = bool(manual and f and not f.progress and not failed)
         self.tabs.setTabEnabled(1, allow_faults)
         self.faults_button.setEnabled(allow_faults)
         self.step.setEnabled(ready and manual and not f.progress and not f.playing)
@@ -533,6 +597,7 @@ class LivePage(Page):
         self.scenario.setEnabled(ready and not running)
         self.cancel.setEnabled(ready and running)
         self.record.setEnabled(ready and manual and not f.progress)
+        self.restart.setEnabled(available)
         self.run_name.setEnabled(ready and manual and not rec)
         for field in (self.marker, self.add_marker):
             field.setVisible(manual and rec)
@@ -547,31 +612,39 @@ class LivePage(Page):
             else "Inspect finalized recording"
         )
         self.inspect.setEnabled(
-            bool(
-                ready
-                and not rec
-                and not running
-                and (f.result and f.result.run_directory or f.recording_path)
-            )
+            bool(available and not rec and not running and f.recording_path)
         )
         self.play.setEnabled(ready and (running or manual and not f.progress))
         self.play.setText("Pause" if f and f.playing else "Resume")
-        if not manual or (f and f.progress):
+        if failed:
+            reason = (
+                "Restart sim clears the failed simulation, history and faults. "
+                "Saved recordings are kept."
+            )
+        elif not manual or (f and f.progress):
             reason = (
                 "Return to manual control to change the engine or inject sensor faults."
             )
         elif rec:
-            reason = "Stop recording to change the engine configuration."
+            reason = "Stop recording to change timing. Restart sim saves the recording first."
+        elif f and f.snapshot.operating_state.value == "FAULT":
+            reason = (
+                "Reset FADEC requires a stopped rotor and valid sensors. "
+                "Restart sim starts over at 0 s."
+            )
         elif f and f.snapshot.operating_state.value != "OFF":
-            reason = "Shut down the engine or reset a fault. Setup unlocks at OFF."
+            reason = "Timing unlocks at OFF. Restart sim starts over at 0 s."
         else:
             reason = ""
+        self.play.setToolTip(
+            "Use Restart sim to recover." if failed else self.play.text()
+        )
         self.setup_hint.setText(
             reason
-            or "Changes start a fresh simulation and clear live history and sensor faults."
+            or "JetCat P1000-PRO · PathSim. Changing timing resets the simulation, history and faults."
         )
         for field in self.config:
-            field.setEnabled(ready and not reason)
+            field.setEnabled(field is self.scheduler and ready and not reason)
 
     def refresh(self):
         f = self.session.take()
@@ -582,7 +655,11 @@ class LivePage(Page):
         self.frame = f
         s = f.snapshot
         self.time.setText(f"{s.simulation_time_s:,.3f} s")
-        state(self.status, "RUNNING" if f.playing else "PAUSED")
+        playback = "RUNNING" if f.playing else "PAUSED"
+        state(self.status, "ERROR" if f.restart_required else playback)
+        # A frame can arrive before its queued error signal or command acknowledgement.
+        if f.plant_error is not None:
+            self._show_error(f.plant_error)
         if not previous or previous.model is not f.model:
             self.metadata.setPlainText(
                 json.dumps(
@@ -681,9 +758,7 @@ class LivePage(Page):
             )
             return
         if self.charts.cursor.text().startswith("Start the engine"):
-            self.charts.cursor.setText(
-                "Move over a trace for sample values  ·  Select a legend symbol to hide its line"
-            )
+            self.charts.reset_cursor()
         for key, (line, _, _) in self.charts.lines.items():
             line.setData(
                 t,

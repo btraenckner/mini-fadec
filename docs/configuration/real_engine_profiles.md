@@ -1,120 +1,51 @@
-# Public-Data Engine Profiles
+# JetCat P1000-PRO data and assumptions
 
-Mini-FADEC includes two selectable real-engine examples. They are grey-box
-simulation profiles, not manufacturer ECU calibrations and not evidence that
-the FADEC is safe for real hardware. Every recorded run stores the full engine
-definition, FADEC calibration, source references, assumptions, and profile
-fidelity in `metadata.json`.
+The sole runtime profile is `jetcat-p1000-pro`. The physical definition
+`jetcat-p1000-pro-public-greybox@2.0.0` describes part 71157-0000. The
+matched controller is `jetcat-p1000-pro-sil@2.0.0`. Both are educational
+software-in-the-loop (SIL) configurations. JetCat supplies the public
+specifications. This repository supplies the dynamics and controller.
 
-The profiles can be selected in the live dashboard under
-**Live simulation → Setup → Profile**. The plant backend remains independently
-selectable as either First-order or PathSim. Profile changes are accepted only
-while the engine is `OFF` and recording is stopped.
+## Source selection
 
-## JetCat P1000-PRO
+The [July 2025 JetCat datasheet, V1.2, p. 1](https://www.jetcat.de/jetcat/2025/250730/DataSheet-P1000-PRO-Versions%20V1.2.pdf#page=1)
+gives the following endpoints and range. The static comparison uses ISA
+sea level at 15 °C, 101,325 Pa and zero forward speed, following the
+[2021 technical information, p. 7](https://www.jetcat.de/jetcat/produkte/pro/JetCat-P1000-BasicTechnicalInformation-2021-16-02.pdf#page=7).
 
-Profile ID: `jetcat-p1000-pro`
+| Quantity | Idle | Maximum |
+|---|---:|---:|
+| Shaft speed | 19,000 rpm | 61,500 rpm |
+| Static thrust | 45 N | 1,100 N |
+| Volumetric fuel flow | 550 mL/min | 3,200 mL/min |
 
-Fidelity: `public-data grey-box`
+V1.2 gives an EGT **range** of 480–750 °C and specific fuel consumption
+of 0.136 kg/(N h). It supplies no temperature versus load curve. The
+[manufacturer product page](https://www.jetcat.de/en/productdetails/produkte/jetcat/produkte/Professionell/P1000) and older material differ on
+some quantities. For example, the product page lists 2,900 mL/min maximum
+flow, 480–720 °C and 0.127 kg/(N h). The dated V1.2 sheet takes precedence
+for these fields. Power supply, interfaces and equipment descriptions
+are context only. The model uses volumetric flow directly and makes no
+density conversion from SFC.
 
-### Published manufacturer data represented in the profile
+The [2021 technical information, pp. 7–9](https://www.jetcat.de/jetcat/produkte/pro/JetCat-P1000-BasicTechnicalInformation-2021-16-02.pdf#page=7)
+adds nominal five-second speed changes in both directions and a plotted
+relationship between thrust percentage and RPM. These give approximate
+constraints across document revisions. The current endpoint data take
+precedence over the older graph. No digitized manufacturer time history,
+compressor map, transient EGT series or proprietary ECU calibration is used.
 
-| Quantity | Published value |
-|---|---:|
-| Part number | 71157-0000 |
-| Idle / maximum speed | 19,000 / 61,500 rpm |
-| Idle / maximum thrust | 45 / 1,100 N |
-| EGT range | 480-720 °C |
-| Idle / full-load fuel flow | 550 / 2,900 ml/min |
-| Mass | 11 kg |
-| Diameter / length | 234 / 444 mm |
-| Pressure ratio | 4.0 |
-| Mass flow | 1.8 kg/s |
-| Exhaust velocity | 2,200 km/h |
-| Exhaust power | 336.1 kW |
-| Specific fuel consumption | 0.127 kg/(N h) |
-| Supply | 10-35 V |
-| Maximum electrical starting power | approximately 300 W |
-| Integrated generator | 500 W |
-| Integrated DC/DC converter | 180 W / 16 A |
+## Interpretation and uncertainty
 
-The public product information also describes an integrated ECU, brushless
-starter-generator, two fuel pumps, three valves, fuel filter, dual
-direct-kerosene ignition, barometric pressure measurement, automatic cooldown,
-in-flight restart, safety shutdown input, telemetry, and PWM, serial, analog,
-JetCat-bus, and CAN interfaces. The older basic-information sheet describes a
-single axial turbine stage, two bearings, starts between -40 and +50 °C, a
-0-6,000 m start-altitude range, 0-150 m/s start airspeed, and a 50-hour
-inspection interval.
+| Model behavior | Basis and remaining uncertainty |
+|---|---|
+| Spool and fuel | Two equilibrium constraints determine two load coefficients. A fuel lag of 0.15 s, the low-speed drag shape and normalized inertia tune the transition scale. These parameters cannot be identified uniquely from the public data. |
+| Part-load thrust | Approximate readings from the 2021 graph supply interior knots. The assumption that 0–100% spans idle to maximum thrust introduces uncertainty, especially near idle. |
+| Temperature | The chosen curve gives about 480 °C at idle and 670 °C at full demand in ISA. The 0.7 s lag and cooling term are assumed. 750 °C is a published range endpoint, with no specified duty point. |
+| Control and protection | Speed tracking, startup, validation, faults, fuel slew and the 700/720 °C intervention/cutoff settings are software design choices. No limits are inferred for operating a real engine. |
+| Environment | Ambient temperature offsets equilibrium EGT. A bounded pressure multiplier changes indicated thrust. Airflow, compressor surge, flight speed, altitude derating and generator load dynamics are outside the model. |
 
-Sources:
-
-- [JetCat P1000-PRO product specifications](https://www.jetcat.de/en/productdetails/produkte/jetcat/produkte/Professionell/P1000)
-- [JetCat P1000-PRO basic technical information, 2021-02-16](https://www.jetcat.de/jetcat/produkte/pro/JetCat-P1000-BasicTechnicalInformation-2021-16-02.pdf)
-
-### Model assumptions
-
-JetCat does not publish spool, thermal, fuel-system, sensor, or closed-loop ECU
-dynamics. The first-order time constants, start thresholds, sensor behavior,
-PI gains, and protection rates are therefore initial engineering assumptions.
-The First-order thrust curve is quadratic above idle. The PathSim thrust
-exponent is fitted to the two published thrust/speed points. At ISA sea-level
-conditions, both backends are calibrated to settle near 61,500 rpm and 1,100 N
-without exceeding the 720 °C transient EGT limit.
-
-## AeroDesignWorks B350STG
-
-Profile ID: `aerodesignworks-b350-stg`
-
-Fidelity: `provisional family proxy`
-
-AeroDesignWorks publicly identifies the B350STG as a turbojet with an
-integrated starter-generator and describes the series-produced B300 engine
-series as the basis of its lower thrust range. A detailed public B350STG
-datasheet or operating manual was not found. Consequently, no inferred B350
-numbers are stored as published hardware facts.
-
-Sources:
-
-- [AeroDesignWorks product overview](https://www.aerodesignworks.com/en/)
-- [AeroDesignWorks B300F operating manual](https://www.aerodesignworks.com/wp-content/uploads/OperatingManual_B300F.pdf)
-- [AeroDesignWorks HORNET III ECU manual](https://www.aerodesignworks.com/wp-content/uploads/2022-04-27_hornet_manual_v3.0_en.pdf)
-
-### B300F family-proxy data
-
-The public B300F manual reports the following values. They are useful starting
-points but are not B350STG specifications.
-
-| Quantity | Published B300F value | B350STG model use |
-|---|---:|---|
-| Idle / maximum speed | 35,000 / 104,000 rpm | used as provisional schedule |
-| Idle / maximum thrust | 15 / 300 N | maximum scaled to assumed 350 N |
-| EGT range | 680-760 °C | used as provisional envelope |
-| Maximum fuel flow | 980 ml/min | scaled by 350/300 in the plant model |
-| Idle-to-full acceleration | 4.6 s | used to derive a first-order time constant |
-| 65,000-rpm-to-full acceleration | 2.2 s | retained as provenance only |
-| Diameter / length | 133 / 390 mm | not copied to B350 hardware facts |
-| Mass | 2.65 kg | not copied to B350 hardware facts |
-| Fuel | Jet A-1 or diesel with 5% oil | family information only |
-
-The provisional simulation assumes that `B350` denotes 350 N maximum thrust.
-It uses the B300F speed and EGT ranges, scales the B300F fuel flow and idle
-thrust by 350/300, and uses the approximately cubic thrust/speed relationship
-described in the HORNET III manual. Its start thresholds, sensors, PathSim
-coefficients, PI gains, and protection rates are model assumptions. They must
-be replaced or revalidated when B350STG manufacturer or test-bench data become
-available.
-
-## Recommended validation path
-
-1. Obtain the exact engine revision, manufacturer limits, ECU logs, and sensor
-   interface specifications.
-2. Record steady-state points across throttle, ambient temperature, and
-   pressure, followed by controlled transient tests.
-3. Update only the physical `EngineDefinition` when evidence about the engine
-   changes; increment its version.
-4. Identify plant coefficients against the measurements, then tune the
-   separate `FadecCalibration` and increment its version.
-5. Create engine-specific scenarios and requirements. The existing scenario
-   thresholds were developed for the Mini-FADEC reference engine and are not
-   automatically certification criteria for either real-engine profile.
+See the [equations and fit](../pathsim/model_equations.md) and
+[repeatable comparison](../verification/integrated_findings.md).
+Agreement with the points used for fitting is an internal consistency
+check. Independent bench data would be needed for physical validation.

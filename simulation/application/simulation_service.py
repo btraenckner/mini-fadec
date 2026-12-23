@@ -9,10 +9,8 @@ from simulation.configuration.engine_definition import EngineDefinition
 from simulation.configuration.fadec_calibration import FadecCalibration
 from simulation.configuration.profile_types import EngineConfigurationProfile
 from simulation.configuration.profiles import (
-    REFERENCE_ENGINE_PROFILE_ID,
+    JETCAT_P1000_PRO_PROFILE_ID,
     get_engine_profile,
-    reference_engine_definition,
-    reference_fadec_calibration,
 )
 from simulation.core.types import AmbientConditions
 from simulation.operation.state_machine import EngineOperationRequest
@@ -105,37 +103,24 @@ class SimulationService:
         self.engine_profile_fidelity: str | None = None
         self.sensor_random_seed = sensor_random_seed
         if coordinator is None:
-            if engine_profile is not None:
-                resolved_profile = (
-                    get_engine_profile(engine_profile)
-                    if isinstance(engine_profile, str)
+            profile = (
+                engine_profile
+                if isinstance(engine_profile, EngineConfigurationProfile)
+                else get_engine_profile(
+                    JETCAT_P1000_PRO_PROFILE_ID
+                    if engine_profile is None
                     else engine_profile
                 )
-                self.engine_definition = resolved_profile.engine_definition
-                if plant_config is not None:
-                    self.engine_definition = replace(
-                        self.engine_definition,
-                        plant=plant_selection_for(
-                            plant_config.model,
-                            base=self.engine_definition.plant,
-                        ),
-                    )
-                self.fadec_calibration = resolved_profile.fadec_calibration
-                self.engine_profile_id = resolved_profile.profile_id
-                self.engine_profile_fidelity = resolved_profile.fidelity.value
-            else:
-                self.engine_definition = (
-                    engine_definition
-                    or reference_engine_definition(plant=plant_config)
+            )
+            self.engine_definition = engine_definition or profile.engine_definition
+            if plant_config is not None:
+                self.engine_definition = replace(
+                    self.engine_definition, plant=plant_config
                 )
-                self.fadec_calibration = (
-                    fadec_calibration or reference_fadec_calibration()
-                )
-                if engine_definition is None and fadec_calibration is None:
-                    self.engine_profile_id = REFERENCE_ENGINE_PROFILE_ID
-                    self.engine_profile_fidelity = (
-                        "educational reference"
-                    )
+            self.fadec_calibration = fadec_calibration or profile.fadec_calibration
+            if engine_definition is None and fadec_calibration is None:
+                self.engine_profile_id = profile.profile_id
+                self.engine_profile_fidelity = profile.fidelity.value
             coordinator = create_configured_coordinator(
                 self.engine_definition,
                 self.fadec_calibration,
@@ -150,6 +135,7 @@ class SimulationService:
             field_name="time_step_s",
         )
         self.recorder = recorder or RunRecorder()
+        self._plant_error: str | None = None
         self.time_step_s = time_step_s
         self.scheduling_mode = scheduling_mode
 
@@ -269,6 +255,7 @@ class SimulationService:
     def step(self, time_step_s: float | None = None) -> SimulationSnapshot:
         """Advance an exact scheduler duration and consume queued commands."""
 
+        self._require_usable_plant()
         step_size_s = self.time_step_s if time_step_s is None else time_step_s
         request = self._consume_operation_request()
         try:
@@ -276,19 +263,45 @@ class SimulationService:
                 request=request,
                 time_step_s=step_size_s,
             )
-        except PlantSimulationError:
+        except PlantSimulationError as exc:
+            self._plant_error = str(exc) or "Engine plant failed."
             self.stop_recording(completed=False)
             raise
 
     def step_one_tick(self) -> SimulationSnapshot:
         """Advance exactly one scheduler base tick through the shared path."""
 
+        self._require_usable_plant()
         self.coordinator.submit_request(self._consume_operation_request())
         try:
             return self.coordinator.step_one_tick()
-        except PlantSimulationError:
+        except PlantSimulationError as exc:
+            self._plant_error = str(exc) or "Engine plant failed."
             self.stop_recording(completed=False)
             raise
+
+    @property
+    def plant_error(self) -> str | None:
+        """Return the original plant failure until a fresh runtime is attached."""
+
+        return self._plant_error
+
+    @property
+    def restart_required(self) -> bool:
+        """A failed plant release can leave a partially executed scheduler tick."""
+
+        return self._plant_error is not None
+
+    def _require_usable_plant(self) -> None:
+        if self.restart_required:
+            raise PlantSimulationError("Restart the simulation after the plant error.")
+
+    def start_new_session(self) -> None:
+        """Create an independent cold runtime without issuing a FADEC reset."""
+
+        if self.recorder.is_recording:
+            raise RuntimeError("Stop recording before starting a new session.")
+        self._restart_runtime(self.coordinator.scheduler_config)
 
     @property
     def base_tick_s(self) -> float:
@@ -502,25 +515,7 @@ class SimulationService:
             self._emit_scheduler_rejection(message)
             raise RuntimeError(message)
         previous_preset = self.coordinator.scheduler_config.preset_name
-        self.coordinator.stop_scheduler()
-        if (
-            self.engine_definition is not None
-            and self.fadec_calibration is not None
-        ):
-            replacement = create_configured_coordinator(
-                self.engine_definition,
-                self.fadec_calibration,
-                scheduler_config=selected_config,
-                sensor_random_seed=self.sensor_random_seed,
-                ambient_conditions=self.coordinator.ambient_conditions,
-            )
-        else:
-            replacement = EngineSimulationCoordinator(
-                scheduler_config=selected_config,
-                plant_config=self.coordinator.plant_config,
-                ambient_conditions=self.coordinator.ambient_conditions,
-            )
-        self._attach_coordinator(replacement)
+        self._restart_runtime(selected_config)
         self.coordinator.event_log.emit(
             0.0,
             EventCategory.SYSTEM,
@@ -541,6 +536,26 @@ class SimulationService:
             new_value=selected_config.preset_name,
         )
         return selected_config
+
+    def _restart_runtime(self, scheduler: SchedulerConfig) -> None:
+        """Replace the scheduler, plant and controller together at time zero."""
+
+        if self.engine_definition is not None and self.fadec_calibration is not None:
+            replacement = create_configured_coordinator(
+                self.engine_definition,
+                self.fadec_calibration,
+                scheduler_config=scheduler,
+                sensor_random_seed=self.sensor_random_seed,
+                ambient_conditions=self.coordinator.ambient_conditions,
+            )
+        else:
+            replacement = EngineSimulationCoordinator(
+                scheduler_config=scheduler,
+                plant_config=self.coordinator.plant_config,
+                ambient_conditions=self.coordinator.ambient_conditions,
+            )
+        self.coordinator.stop_scheduler()
+        self._attach_coordinator(replacement)
 
     def _emit_plant_rejection(self, message: str) -> None:
         self.coordinator.event_log.emit(
@@ -571,6 +586,7 @@ class SimulationService:
         """Attach existing sinks and clear held application commands."""
 
         self.coordinator = coordinator
+        self._plant_error = None
         self.coordinator.add_telemetry_sink(self.recorder)
         self.coordinator.event_log.add_sink(self.recorder)
         self._throttle_demand = 0.0
@@ -608,6 +624,7 @@ class SimulationService:
     def start_recording(self, run_name: str | None = None) -> Path:
         """Start one run recording and emit its first structured event."""
 
+        self._require_usable_plant()
         run_directory = self.recorder.start_recording(
             initial_snapshot=self.get_latest_snapshot(),
             metadata_context=self._metadata_context(),

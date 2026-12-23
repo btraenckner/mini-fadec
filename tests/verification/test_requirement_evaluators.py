@@ -431,13 +431,13 @@ def test_sensor_health_and_no_truth_fallback_are_evaluated_explicitly() -> None:
     assert fallback.status is RequirementStatus.PASS
 
 
-def test_true_egt_uses_the_configured_snapshot_limit() -> None:
+def test_true_egt_uses_the_independent_envelope_limit() -> None:
     evaluator = TrueEgtWithinConfiguredLimitRequirementEvaluator()
     passing = _context(
-        (_snapshot(0.0, exhaust_temperature_c=679.0, egt_maximum_temperature_c=680.0),)
+        (_snapshot(0.0, exhaust_temperature_c=719.0, egt_maximum_temperature_c=720.0),)
     )
     failing = _context(
-        (_snapshot(0.0, exhaust_temperature_c=681.0, egt_maximum_temperature_c=680.0),)
+        (_snapshot(0.0, exhaust_temperature_c=721.0, egt_maximum_temperature_c=720.0),)
     )
 
     assert evaluator.evaluate(passing).status is RequirementStatus.PASS
@@ -464,10 +464,7 @@ def test_throttle_schedule_evaluator_checks_clamping_and_linearity() -> None:
             EngineOperatingState.RUNNING,
             speed_control_enabled=True,
             throttle_demand=min(max(requested, 0.0), 1.0),
-            speed_setpoint_rpm=(
-                39_000.0
-                + min(max(requested, 0.0), 1.0) * 89_000.0
-            ),
+            speed_setpoint_rpm=(19_000.0 + min(max(requested, 0.0), 1.0) * 42_500.0),
         )
         for index, (_, requested) in enumerate(points)
     )
@@ -566,5 +563,7 @@ def test_capped_peak_blocks_pass_but_keeps_an_observed_violation():
     context = replace(_context((sample,)), saturations=(("temperature_rise_cap", 0.1),))
     assert evaluator.evaluate(context).status is RequirementStatus.NOT_EVALUATED
     # An erroneous controller threshold cannot increase the envelope limit.
-    violation = replace(sample, exhaust_temperature_c=681.0, egt_maximum_temperature_c=720.0)
+    violation = replace(
+        sample, exhaust_temperature_c=721.0, egt_maximum_temperature_c=750.0
+    )
     assert evaluator.evaluate(replace(context, snapshots=(violation,))).status is RequirementStatus.FAIL

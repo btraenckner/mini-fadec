@@ -8,7 +8,7 @@ from pathlib import Path
 
 from simulation.configuration.compatibility import validate_engine_fadec_compatibility
 from simulation.configuration.profiles import (
-    REFERENCE_ENGINE_PROFILE_ID,
+    JETCAT_P1000_PRO_PROFILE_ID,
     get_engine_profile,
 )
 from simulation.paths import data_root
@@ -23,7 +23,10 @@ from simulation.scenarios.library import (
 )
 from simulation.scheduling.presets import get_scheduler_preset
 from simulation.verification.baseline import fadec_control_requirements_baseline
-from simulation.verification.test_cases import fadec_test_case_catalog
+from simulation.verification.test_cases import (
+    TEST_CASE_CATALOG_VERSION,
+    fadec_test_case_catalog,
+)
 from simulation.verification.trace import Observation, build_trace, exclusion
 
 
@@ -36,8 +39,8 @@ class Campaign:
     schema_version: str = "1.0"
     test_cases: tuple[str, ...] = ()
     scenario_groups: tuple[str, ...] = ()
-    engine_profile: str = REFERENCE_ENGINE_PROFILE_ID
-    plant: str = "first_order"
+    engine_profile: str = JETCAT_P1000_PRO_PROFILE_ID
+    plant: str = PlantModelKind.PATHSIM_GREYBOX_V1.value
     software_configuration: str = "profile"
     scheduler_preset: str = "scenario"
     initial_state: str = "OFF"
@@ -69,7 +72,7 @@ class Campaign:
 
 
 def _builtin(name: str, description: str, **kwargs) -> Campaign:
-    return Campaign(name, description, "0.1.0", "0.1.0", **kwargs)
+    return Campaign(name, description, "0.1.0", TEST_CASE_CATALOG_VERSION, **kwargs)
 
 
 CAMPAIGNS = {
@@ -82,14 +85,8 @@ CAMPAIGNS = {
         ),
         _builtin(
             "standard",
-            "Mandatory reference SIL regression",
+            "JetCat P1000-PRO PathSim SIL regression",
             scenario_groups=("regression",),
-        ),
-        _builtin(
-            "system-pathsim",
-            "Integrated nonlinear SIL candidate assessment",
-            scenario_groups=("regression",),
-            plant="pathsim_greybox_v1",
         ),
         _builtin(
             "pathsim",
@@ -117,6 +114,10 @@ def _unique_keys(items: list[tuple[str, object]]) -> dict:
 
 
 def load_campaign(name: str) -> Campaign:
+    # Old command lines still run the integrated regression. Only one
+    # standard preset should appear in the workbench and CLI catalogue.
+    if name == "system-pathsim":
+        return CAMPAIGNS["standard"]
     if name in CAMPAIGNS:
         return CAMPAIGNS[name]
     return Campaign.from_dict(

@@ -32,6 +32,9 @@ def test_valid_configuration_is_accepted_and_serializes_deterministically() -> N
         ("fuel_time_constant_s", 0.0, "fuel_time_constant_s"),
         ("thermal_time_constant_s", -1.0, "thermal_time_constant_s"),
         ("normalized_inertia", 0.0, "normalized_inertia"),
+        ("friction_knee_speed_ratio", 0.0, "friction_knee_speed_ratio"),
+        ("idle_fuel_flow_ml_min", 3200.0, "fuel flow anchors"),
+        ("idle_thrust_n", 1100.0, "thrust anchors"),
         (
             "maximum_combustion_temperature_rise_c",
             0.0,
@@ -89,3 +92,9 @@ def test_initial_temperature_below_configured_bound_is_rejected() -> None:
                 gas_temperature_c=-90.0
             )
         )
+
+
+@pytest.mark.parametrize("knots", [(19_000.0,), (38_000.0, 35_000.0), (math.nan,)])
+def test_invalid_thrust_knots_fail_before_integration(knots):
+    with pytest.raises(ValueError, match="thrust map speeds"):
+        PathSimGreyBoxConfig(intermediate_speeds_rpm=knots)

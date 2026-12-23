@@ -8,7 +8,7 @@ cases, executed, and reported. It controls evidence generation; it does not
 claim that the simulation or its reports are certified verification tools.
 
 The controlled draft test-case catalog is `MINI-FADEC-TEST-CASES` version
-`0.1.0`. Its machine-readable source is
+`0.2.0`. Its machine-readable source is
 `simulation/verification/test_cases.py`; the human-readable index is
 `docs/verification/test_case_catalog.md`.
 
@@ -25,10 +25,9 @@ physical-engine result:
 4. **Engine-bench validation** will check the complete control system against
    independently instrumented physical-engine measurements.
 
-The current campaign produces unit and SIL evidence only. Passing a JetCat
-simulation proves behavior against the public-data grey-box profile, not the
-physical P1000-PRO. The provisional B350STG profile cannot support a physical
-B350STG compliance claim until it is replaced or correlated with test data.
+The current campaign produces unit and SIL evidence for the
+[JetCat grey-box configuration](../configuration/real_engine_profiles.md).
+Independent data are needed for physical validation.
 
 ## Controlled configuration
 
@@ -72,12 +71,11 @@ Implementation status is independent of a verification result:
 
 ## Executing a verification campaign
 
-1. Review the [capability matrix](model_suitability.md) and choose a matched
-   profile, calibration and plant. The portable regression uses first-order.
-   The nonlinear candidate receives the same integrated procedures.
+1. Review the [capability matrix](model_suitability.md) and check the
+   JetCat definition, calibration and plant versions.
 2. Validate and execute a [campaign definition](campaigns.md). Use `standard`
-   for the complete reference regression, `system-pathsim` for integrated
-   sensitivity and `ambient` to exercise the partial environmental objective.
+   for the complete integrated regression, `pathsim` for isolated checks
+   and `ambient` to exercise the partial environmental objective.
 3. Inspect the package, review every failed or incomplete row and retain the
    resolved configuration. Reproduce anomalies with the archived sources.
 4. Compare [recorded signals](workbench.md) against the saved acceptance
@@ -139,5 +137,5 @@ the baseline and catalog must be reviewed for:
 3. credible sources for engine-dependent limits;
 4. correct `CRITICAL` versus `MAJOR` classification;
 5. measurable acceptance criteria without ambiguous wording;
-6. correct applicability to reference, JetCat, and provisional B350 profiles;
+6. applicability to the JetCat P1000-PRO model and software versions,
 7. explicit recognition of currently missing software functions.

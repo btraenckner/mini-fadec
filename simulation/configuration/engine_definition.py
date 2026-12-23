@@ -27,18 +27,18 @@ class EngineSourceReference:
 class EngineHardwareSpecification:
     """Publicly reported hardware data, separate from model parameters."""
 
-    manufacturer: str = "Mini-FADEC project"
-    model_name: str = "Reference single-spool engine"
-    engine_type: str = "single-spool turbojet"
+    manufacturer: str
+    model_name: str
+    engine_type: str
     part_number: str | None = None
-    idle_speed_rpm: float | None = 39_000.0
-    maximum_speed_rpm: float | None = 128_000.0
-    idle_thrust_n: float | None = 6.0
-    maximum_thrust_n: float | None = 140.0
-    idle_fuel_flow_ml_min: float | None = 100.0
-    maximum_fuel_flow_ml_min: float | None = 480.0
-    minimum_exhaust_temperature_c: float | None = 450.0
-    maximum_exhaust_temperature_c: float | None = 680.0
+    idle_speed_rpm: float | None = None
+    maximum_speed_rpm: float | None = None
+    idle_thrust_n: float | None = None
+    maximum_thrust_n: float | None = None
+    idle_fuel_flow_ml_min: float | None = None
+    maximum_fuel_flow_ml_min: float | None = None
+    minimum_exhaust_temperature_c: float | None = None
+    maximum_exhaust_temperature_c: float | None = None
     mass_kg: float | None = None
     diameter_mm: float | None = None
     length_mm: float | None = None
@@ -127,13 +127,13 @@ class EngineDataProvenance:
 
 @dataclass(frozen=True)
 class EngineOperatingEnvelope:
-    """Approved operating limits supplied by the engine definition."""
+    """Simulation operating limits supplied by the engine definition."""
 
-    idle_speed_rpm: float = 39_000.0
-    maximum_continuous_speed_rpm: float = 128_000.0
-    maximum_transient_speed_rpm: float = 138_240.0
-    maximum_continuous_exhaust_temperature_c: float = 650.0
-    maximum_transient_exhaust_temperature_c: float = 680.0
+    idle_speed_rpm: float = 19_000.0
+    maximum_continuous_speed_rpm: float = 61_500.0
+    maximum_transient_speed_rpm: float = 66_420.0
+    maximum_continuous_exhaust_temperature_c: float = 700.0
+    maximum_transient_exhaust_temperature_c: float = 720.0
 
     def __post_init__(self) -> None:
         if self.idle_speed_rpm <= 0.0:
@@ -179,19 +179,13 @@ class ActuatorInterfaceDefinition:
 class EngineDefinition:
     """Versioned physical definition independent of control calibration."""
 
-    engine_id: str = "mini-fadec-reference-engine"
-    display_name: str = "Mini-FADEC reference single-spool engine"
-    definition_version: str = "1.0.0"
-    hardware: EngineHardwareSpecification = field(
-        default_factory=EngineHardwareSpecification
-    )
-    provenance: EngineDataProvenance = field(
-        default_factory=EngineDataProvenance
-    )
-    plant: PlantSelectionConfig = field(default_factory=PlantSelectionConfig)
-    sensors: SensorModelConfiguration = field(
-        default_factory=SensorModelConfiguration
-    )
+    engine_id: str
+    display_name: str
+    definition_version: str
+    hardware: EngineHardwareSpecification
+    provenance: EngineDataProvenance
+    plant: PlantSelectionConfig
+    sensors: SensorModelConfiguration
     actuators: ActuatorInterfaceDefinition = field(
         default_factory=ActuatorInterfaceDefinition
     )

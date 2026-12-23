@@ -3,6 +3,7 @@
 import pytest
 
 from simulation.application.engine_simulation import EngineSimulationCoordinator
+from simulation.configuration import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import PIEngineSpeedController
 from simulation.core.types import (
     ActuatorCommand,
@@ -10,9 +11,9 @@ from simulation.core.types import (
     ControlRequest,
     SensorData,
 )
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.operation.state_machine import EngineOperationRequest
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.protection.exhaust_temperature_limiter import (
     ExhaustTemperatureLimiter,
 )
@@ -153,13 +154,15 @@ def test_small_sensor_noise_does_not_prevent_stable_idle_operation() -> None:
         fuel_commands.append(snapshot.allowed_fuel_command)
 
     assert snapshot.operating_state is EngineOperatingState.IDLE
-    assert snapshot.rotor_speed_rpm == pytest.approx(39_000.0, rel=0.02)
+    assert snapshot.rotor_speed_rpm == pytest.approx(19_000.0, rel=0.02)
     assert all(0.0 <= command <= 1.0 for command in fuel_commands)
 
 
 def test_rotor_speed_bias_produces_expected_steady_state_correction() -> None:
-    engine_model = FirstOrderEngineModel.running_at_idle()
-    controller = PIEngineSpeedController()
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
+    calibration = jetcat_p1000_pro_profile().fadec_calibration
+    scheduler = calibration.speed_schedule
+    controller = PIEngineSpeedController(scheduler, calibration.speed_controller)
     sensor_model = ConfigurableSensorModel(
         configuration=SensorModelConfiguration(
             rotor_speed=RotorSpeedSensorConfiguration(

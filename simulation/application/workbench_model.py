@@ -10,7 +10,7 @@ from threading import Event
 from simulation.campaigns.config import CAMPAIGNS, Campaign, Plan, validate
 from simulation.campaigns.evidence import inspect_package, read_object
 from simulation.campaigns.manager import CampaignResult, Progress, run_campaign
-from simulation.configuration.profiles import get_engine_profile, list_engine_profiles
+from simulation.configuration.profiles import get_engine_profile
 from simulation.paths import data_root
 from simulation.plants.factory import create_engine_plant, plant_selection_for
 from simulation.plants.types import PlantModelKind
@@ -86,17 +86,9 @@ class WorkbenchModel:
             names = list(CAMPAIGNS)
             index = names.index(c.campaign_id) if c.campaign_id in names else -1
             self.configure(CAMPAIGNS[names[(index + 1) % len(names)]])
-        elif field == "plant":
-            other = next(m.value for m in PlantModelKind if m.value != c.plant)
-            self.configure(replace(c, plant=other))
-        elif field == "profile":
-            profiles = [p.profile_id for p in list_engine_profiles()]
-            index = (profiles.index(c.engine_profile) + 1) % len(profiles)
-            self.configure(
-                replace(
-                    c, engine_profile=profiles[index], software_configuration="profile"
-                )
-            )
+        elif field in ("plant", "profile"):
+            # A one-item selection is already at its only valid value.
+            return
         else:
             raise ValueError(f"Unknown control {field}")
 

@@ -227,9 +227,10 @@ def test_fault_clear_requires_validation_recovery_before_safe_reset() -> None:
         )
     assert recovered_snapshot.rotor_speed_health is ChannelHealth.VALID
 
+    # The one-shot can arrive between 20 ms supervision releases.
     reset_snapshot = coordinator.step(
         EngineOperationRequest(reset_requested=True),
-        time_step_s=0.01,
+        time_step_s=0.02,
     )
     assert reset_snapshot.operating_state is EngineOperatingState.OFF
 

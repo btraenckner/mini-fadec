@@ -28,9 +28,9 @@ class PathSimSolverConfig:
 
     def __post_init__(self) -> None:
         if self.solver_id != "rk4":
-            raise ValueError("Sprint 14 supports only the rk4 solver")
+            raise ValueError("PathSim plant supports only the rk4 solver")
         if not self.fixed_step:
-            raise ValueError("Sprint 14 requires fixed-step integration")
+            raise ValueError("PathSim plant requires fixed-step integration")
         if self.internal_step_s is not None:
             _require_positive("internal_step_s", self.internal_step_s)
         if (
@@ -71,28 +71,45 @@ class PathSimInitialConditions:
 
 @dataclass(frozen=True)
 class PathSimGreyBoxConfig:
-    """Unvalidated development assumptions for the educational engine model."""
+    """P1000-PRO ISA anchors with assumed, normalized component dynamics."""
 
     fuel_time_constant_s: float = 0.15
-    normalized_inertia: float = 1.0
-    starter_torque_gain_per_s: float = 0.12
-    turbine_torque_gain_per_s: float = 0.85
-    compressor_load_gain_per_s: float = 0.55
-    friction_load_gain_per_s: float = 0.04
-    minimum_lightoff_speed_ratio: float = 0.08
-    full_combustion_speed_ratio: float = 0.28
+    normalized_inertia: float = 1.5
+    starter_torque_gain_per_s: float = 0.19
+    turbine_torque_gain_per_s: float = 1.0
+    # Fitted jointly to zero net torque at published idle and full fuel flow.
+    compressor_load_gain_per_s: float = 0.9113903107632964
+    friction_load_gain_per_s: float = 0.09038188302143771
+    friction_knee_speed_ratio: float = 0.02
+    minimum_lightoff_speed_ratio: float = 0.075
+    full_combustion_speed_ratio: float = 0.26
     ignition_effectiveness: float = 0.95
-    combustion_base_temperature_rise_c: float = 350.0
-    linear_fuel_temperature_gain_c: float = 1_000.0
-    quadratic_fuel_temperature_gain_c: float = 300.0
-    maximum_combustion_temperature_rise_c: float = 705.0
-    speed_temperature_cooling_gain_c: float = 100.0
-    thermal_time_constant_s: float = 0.35
-    maximum_speed_rpm: float = 128_000.0
-    maximum_normalized_speed: float = 1.15
-    maximum_thrust_n: float = 140.0
-    thrust_speed_exponent: float = 2.0
-    maximum_fuel_flow_ml_min: float = 480.0
+    combustion_base_temperature_rise_c: float = 453.0
+    linear_fuel_temperature_gain_c: float = 218.0
+    quadratic_fuel_temperature_gain_c: float = 74.0
+    maximum_combustion_temperature_rise_c: float = 765.0
+    speed_temperature_cooling_gain_c: float = 90.0
+    thermal_time_constant_s: float = 0.7
+    idle_speed_rpm: float = 19_000.0
+    maximum_speed_rpm: float = 61_500.0
+    maximum_normalized_speed: float = 1.10
+    idle_thrust_n: float = 45.0
+    maximum_thrust_n: float = 1_100.0
+    # Approximate intermediate x-coordinates for each tenth of usable
+    # thrust, read from the blue RPM curve on page 9 of JetCat's 2021 sheet.
+    intermediate_speeds_rpm: tuple[float, ...] = (
+        30_600.0,
+        37_000.0,
+        41_800.0,
+        45_600.0,
+        48_900.0,
+        51_800.0,
+        54_400.0,
+        56_800.0,
+        59_000.0,
+    )
+    idle_fuel_flow_ml_min: float = 550.0
+    maximum_fuel_flow_ml_min: float = 3_200.0
     minimum_gas_temperature_c: float = -80.0
     initial_conditions: PathSimInitialConditions = field(
         default_factory=PathSimInitialConditions
@@ -110,10 +127,24 @@ class PathSimGreyBoxConfig:
             ),
             ("maximum_speed_rpm", self.maximum_speed_rpm),
             ("maximum_normalized_speed", self.maximum_normalized_speed),
-            ("thrust_speed_exponent", self.thrust_speed_exponent),
+            ("friction_knee_speed_ratio", self.friction_knee_speed_ratio),
+            ("idle_speed_rpm", self.idle_speed_rpm),
         )
         for name, value in positive_values:
             _require_positive(name, value)
+        knots = (
+            self.idle_speed_rpm,
+            *self.intermediate_speeds_rpm,
+            self.maximum_speed_rpm,
+        )
+        if any(not a < b for a, b in zip(knots, knots[1:])):
+            raise ValueError(
+                "thrust map speeds must increase strictly from idle to maximum"
+            )
+        if not 0.0 < self.idle_thrust_n < self.maximum_thrust_n:
+            raise ValueError("thrust anchors must increase from idle to maximum")
+        if not 0.0 < self.idle_fuel_flow_ml_min < self.maximum_fuel_flow_ml_min:
+            raise ValueError("fuel flow anchors must increase from idle to maximum")
         finite_values = (
             ("starter_torque_gain_per_s", self.starter_torque_gain_per_s),
             ("turbine_torque_gain_per_s", self.turbine_torque_gain_per_s),

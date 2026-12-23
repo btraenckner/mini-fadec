@@ -1,107 +1,63 @@
-# Engine Definition and FADEC Calibration
+# Engine definition and FADEC calibration
 
-## Configuration Boundary
+The workbench, CLI, scenario runner and headless applications use the same
+`jetcat-p1000-pro` profile, `pathsim_greybox_v1` plant and matched software.
+Use `get_engine_profile("jetcat-p1000-pro")` for a fresh immutable pair.
+`EngineDefinition` stores hardware metadata, provenance, physical
+parameters, sensor behavior, actuator interfaces and the assumed SIL
+operating envelope. `FadecCalibration` stores the speed schedule, PI
+parameters, startup thresholds, validation and protection settings.
 
-Keep facts about the engine and its installed interfaces in an
-`EngineDefinition`. Keep values that may be tuned without changing the engine
-in a `FadecCalibration`.
+`validate_engine_fadec_compatibility` checks the target engine ID, speed and
+temperature limits, sensor and validator coverage, actuator ranges, ignition
+thresholds and agreement between physical anchors and the plant. Inconsistent
+definitions fail before startup. The [data record](real_engine_profiles.md)
+explains the public inputs. The [model](../pathsim/model_equations.md)
+uses three continuous states.
 
-| Engine definition | FADEC calibration |
-|---|---|
-| Plant backend and physical parameters | Throttle-to-speed schedule |
-| Sensor ranges, noise, and quantization | PI controller gains and fuel range |
-| Fuel, starter, and ignition command capability | Start and shutdown thresholds |
-| Continuous and transient operating limits | Signal-validation thresholds |
-| Engine identity, public hardware data, sources, and definition version | Protection thresholds and rates |
+## Controller 2.0.0
 
-The project-owned starting profiles are created by
-`reference_engine_definition()` and `reference_fadec_calibration()` in
-`simulation/configuration/profiles.py`. They preserve the behavior that existed
-before this configuration layer was introduced.
+For clamped demand `u` in [0, 1], the speed schedule remains linear.
+The normalized fuel schedule approximates the steady load at idle, half
+demand and maximum. It uses only the demand and calibration. The PI
+loop receives validated measurements.
 
-The selectable registry also contains the public-data JetCat P1000-PRO and
-provisional AeroDesignWorks B350STG profiles. Their data provenance, public
-specifications, and modelling limitations are documented in
-[real_engine_profiles.md](real_engine_profiles.md). Use
-`list_engine_profiles()` for discovery or `get_engine_profile(profile_id)` for
-one fresh compatible engine/calibration pair.
-
-## Defining Another Engine
-
-Create a fresh immutable profile rather than changing a stateful runtime
-object. `dataclasses.replace()` is useful when only a few values differ:
-
-```python
-from dataclasses import replace
-
-from simulation.application.factory import create_application
-from simulation.configuration import (
-    reference_engine_definition,
-    reference_fadec_calibration,
-)
-
-engine = reference_engine_definition()
-engine = replace(
-    engine,
-    engine_id="my-engine",
-    display_name="My single-spool engine",
-    definition_version="0.1.0",
-)
-
-calibration = reference_fadec_calibration()
-calibration = replace(
-    calibration,
-    calibration_id="my-engine-initial-calibration",
-    calibration_version="0.1.0",
-    target_engine_id=engine.engine_id,
-)
-
-simulation = create_application(
-    engine_definition=engine,
-    fadec_calibration=calibration,
-)
+```text
+target_rpm = 19000 + 42500 u
+b = 550 / 3200
+feedforward = b + (1 - b) u - 0.43143 u (1 - u)
+error = target_rpm - validated_rpm
+fuel_request = clamp(feedforward + 0.000021 error + 0.000008 integral(error), 0, 1)
 ```
 
-For a substantially different engine, construct `EngineDefinition` and its
-nested dataclasses explicitly. Give each intentional physical change a new
-`definition_version`. Tune a separate `FadecCalibration` and increment its
-`calibration_version` when control or protection values change.
+The quadratic coefficient is four times the difference between the linear
+midpoint fuel and the fitted equilibrium load at 40,250 rpm. The integral
+trims sustained errors within ±4,000 rpm. It holds outside this band and
+when the error would drive the controller farther into saturation. This
+avoids accumulating a large correction while the spool accelerates. The
+protection manager still arbitrates the final applied fuel.
 
-## Validation and Testing Workflow
+| SIL setting | Value | Purpose |
+|---|---|---|
+| Ignition, self-sustaining, stopped | 6,000 / 16,000 / 500 rpm | Supervisory transition thresholds |
+| Start command and light-off threshold | 0.25 and 400 °C | Synthetic start sequence |
+| Estimated acceleration filter | 0.08 s | Smooth the validated derivative |
+| Soft and hard acceleration | 12,000 / 55,000 rpm/s | Start restricting fuel before the hard threshold. The old soft knee of 35,000 rpm/s missed the controlled step. |
+| Maximum normal fuel decrease | 0.4 per second | Slew bound bypassed for cutoff |
+| EGT intervention and cutoff | 700 / 720 °C | Software values independent of the published EGT range |
+| Soft and hard overspeed | 103% / 108% of 61,500 rpm | Reduction and hard cutoff |
 
-1. Enter the engine plant, sensor, actuator, and operating-envelope data.
-2. Create a calibration targeted to the exact `engine_id`.
-3. Construct the application. Incompatible inputs fail before simulation
-   startup with all detected issues in one exception.
-4. Run deterministic scenarios across normal operation, limits, faults, and
-   environmental cases.
-5. Inspect telemetry and requirements, adjust calibration, and rerun without
-   modifying the engine definition unless a physical assumption changed.
+These are simulation parameters. They have no status as JetCat ECU values.
+The [integrated findings](../verification/integrated_findings.md) show how
+to reproduce the step comparison and review the limits.
 
-Recorded `metadata.json` files contain complete `engine_definition` and
-`fadec_calibration` snapshots. They are the authoritative record of which
-configuration produced a run. Public hardware facts are intentionally separate
-from inferred plant parameters so an assumption cannot silently appear as a
-manufacturer specification.
+## Traceability and migration
 
-These profiles remain grey-box development inputs. Their version identifiers
-provide traceability; they do not imply that an engine model or calibration is
-validated or certified.
-
-## Reuse in verification campaigns
-
-Select a registered engine and its matched FADEC calibration as a pair.
-`software_configuration` can select the profile default or assert the exact
-calibration identifier and version. The Git revision, dirty state and archived
-simulation source identify the running implementation separately.
-`plant` selects a backend using the profile's existing plant parameters.
-Changing a backend preserves the control software and acceptance criteria.
-
-The [campaign validator](../verification/campaigns.md) checks engine and
-calibration compatibility, case applicability, required scheduler settings,
-initial state, challenge conditions and version references before execution.
-The catalogue controls the OFF start and ambient points. The run's
-`scenario.json` records the resulting profile-dependent criteria, including
-the demand target calculated from the specified command and operating
-envelope. A compatible pair can still fail a procedure. Review stimuli and
-parameter provenance before drawing conclusions about a different profile.
+The versioned definition and calibration, sensor seed, solver and scheduler
+are serialized into recordings. The test catalogue is now `0.2.0` to reflect
+the single supported combination. The requirements baseline remains
+`0.1.0`. Use **Open package** for earlier evidence. Old packages keep their
+recorded identity and verdicts. For a new campaign, recreate the selection
+with the current catalogue. Unknown and retired identifiers are rejected.
+For an exact historical replay use the archived source and configuration
+from that package in a separate environment.

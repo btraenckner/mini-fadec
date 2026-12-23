@@ -27,7 +27,7 @@ def _context() -> RunMetadataContext:
     return RunMetadataContext(
         simulation_time_step_s=0.01,
         sensor_random_seed=0,
-        engine_model_identifier="FirstOrderEngineModel",
+        engine_model_identifier="PathSimGreyBoxEngineModel",
         controller_identifier="PIEngineSpeedController",
         protection_manager_identifier="ProtectionManager",
         configuration_summary=(("test", True),),

@@ -1,9 +1,8 @@
-"""Typed selection configuration for engine-plant backends."""
+"""Immutable configuration for the JetCat PathSim plant."""
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 
-from simulation.plants.first_order.config import FirstOrderPlantConfig
 from simulation.plants.pathsim_greybox.config import PathSimGreyBoxConfig
 from simulation.plants.types import PlantModelKind
 
@@ -12,10 +11,7 @@ from simulation.plants.types import PlantModelKind
 class PlantSelectionConfig:
     """Per-application immutable backend selection and grouped parameters."""
 
-    model: PlantModelKind = PlantModelKind.FIRST_ORDER
-    first_order: FirstOrderPlantConfig = field(
-        default_factory=FirstOrderPlantConfig
-    )
+    model: PlantModelKind = PlantModelKind.PATHSIM_GREYBOX_V1
     pathsim: PathSimGreyBoxConfig = field(default_factory=PathSimGreyBoxConfig)
 
     def __post_init__(self) -> None:

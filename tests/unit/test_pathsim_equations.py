@@ -112,7 +112,7 @@ def test_combustion_effectiveness_is_bounded_with_ignition_and_speed_support() -
         PARAMETERS,
     )
     ignition_support = calculate_combustion_effectiveness(
-        state,
+        GreyBoxStateVector(0.2, 0.1, 15.0),
         _inputs(fuel=0.2, ignition=True),
         PARAMETERS,
     )
@@ -151,7 +151,9 @@ def test_combustion_temperature_rise_is_bounded_at_full_fuel() -> None:
 
     terms = calculate_algebraic_terms(state, _inputs(fuel=1.0), PARAMETERS)
 
-    assert terms.equilibrium_temperature_c == pytest.approx(
+    # Nominal operation must stay clear of the diagnostic rise cap.
+    assert terms.equilibrium_temperature_c == pytest.approx(670.0)
+    assert terms.equilibrium_temperature_c < (
         15.0
         + PARAMETERS.maximum_combustion_temperature_rise_c
         - PARAMETERS.speed_temperature_cooling_gain_c

@@ -7,9 +7,7 @@ import pytest
 
 from simulation.application.factory import create_application
 from simulation.configuration import (
-    AERODESIGNWORKS_B350_STG_PROFILE_ID,
     JETCAT_P1000_PRO_PROFILE_ID,
-    REFERENCE_ENGINE_PROFILE_ID,
     EngineProfileFidelity,
     get_engine_profile,
     list_engine_profiles,
@@ -17,7 +15,6 @@ from simulation.configuration import (
 )
 from simulation.operation.engine_state import EngineOperatingState
 from simulation.plants.types import PlantModelKind
-from simulation.telemetry.events import EventType
 from simulation.telemetry.recorder import RunRecorder, RunRecorderParameters
 
 
@@ -25,9 +22,7 @@ def test_profile_registry_is_stable_compatible_and_serializable() -> None:
     profiles = list_engine_profiles()
 
     assert tuple(profile.profile_id for profile in profiles) == (
-        REFERENCE_ENGINE_PROFILE_ID,
         JETCAT_P1000_PRO_PROFILE_ID,
-        AERODESIGNWORKS_B350_STG_PROFILE_ID,
     )
     for profile in profiles:
         validate_engine_fadec_compatibility(
@@ -49,33 +44,21 @@ def test_jetcat_profile_contains_published_hardware_data() -> None:
     assert hardware.maximum_speed_rpm == pytest.approx(61_500.0)
     assert hardware.idle_thrust_n == pytest.approx(45.0)
     assert hardware.maximum_thrust_n == pytest.approx(1_100.0)
-    assert hardware.maximum_fuel_flow_ml_min == pytest.approx(2_900.0)
-    assert hardware.maximum_exhaust_temperature_c == pytest.approx(720.0)
+    assert hardware.maximum_fuel_flow_ml_min == pytest.approx(3_200.0)
+    assert hardware.maximum_exhaust_temperature_c == pytest.approx(750.0)
     assert hardware.mass_kg == pytest.approx(11.0)
     assert hardware.generator_output_w == pytest.approx(500.0)
     assert hardware.dc_dc_converter_output_w == pytest.approx(180.0)
     assert "CAN bus" in hardware.communication_interfaces
-    assert len(profile.engine_definition.provenance.sources) == 2
-
-
-def test_b350_profile_keeps_proxy_values_out_of_hardware_facts() -> None:
-    profile = get_engine_profile(AERODESIGNWORKS_B350_STG_PROFILE_ID)
-    hardware = profile.engine_definition.hardware
-    parameters = profile.engine_definition.plant.first_order.parameters
-
-    assert profile.fidelity is EngineProfileFidelity.PROVISIONAL_FAMILY_PROXY
-    assert hardware.maximum_thrust_n is None
-    assert hardware.maximum_speed_rpm is None
-    assert hardware.maximum_fuel_flow_ml_min is None
-    assert parameters.maximum_thrust_n == pytest.approx(350.0)
-    assert parameters.maximum_speed_rpm == pytest.approx(104_000.0)
-    assert parameters.maximum_fuel_flow_ml_min == pytest.approx(
-        980.0 * 350.0 / 300.0
-    )
-    assert "not B350 test data" in (
-        profile.engine_definition.provenance.data_quality
-    )
     assert len(profile.engine_definition.provenance.sources) == 3
+
+
+@pytest.mark.parametrize(
+    "retired", ["aerodesignworks-b350-stg", "mini-fadec-reference"]
+)
+def test_removed_profiles_fail_explicitly(retired):
+    with pytest.raises(KeyError, match="unknown engine profile"):
+        create_application(engine_profile=retired)
 
 
 def test_application_selects_profile_and_preserves_requested_backend() -> None:
@@ -97,25 +80,15 @@ def test_application_selects_profile_and_preserves_requested_backend() -> None:
         PlantModelKind.PATHSIM_GREYBOX_V1
     )
     assert service.get_latest_snapshot().simulation_time_s == 0.0
-    assert any(
-        event.event_type is EventType.ENGINE_PROFILE_SELECTED
-        for event in service.get_recent_events()
-    )
+    assert service.engine_profile_id == JETCAT_P1000_PRO_PROFILE_ID
 
 
-def test_profile_change_is_rejected_while_engine_is_not_off() -> None:
+def test_reselecting_the_only_profile_preserves_state():
     service = create_application()
     service.request_start()
-    service.step_one_tick()
-
-    with pytest.raises(RuntimeError, match="only while the engine is OFF"):
-        service.select_engine_profile(JETCAT_P1000_PRO_PROFILE_ID)
-
-    assert any(
-        event.event_type
-        is EventType.ENGINE_PROFILE_CONFIGURATION_REJECTED
-        for event in service.get_recent_events()
-    )
+    before = service.step()
+    service.select_engine_profile(JETCAT_P1000_PRO_PROFILE_ID)
+    assert service.get_latest_snapshot() == before
 
 
 def test_recording_captures_profile_identity_sources_and_assumptions(
@@ -146,27 +119,11 @@ def test_recording_captures_profile_identity_sources_and_assumptions(
     ]
 
 
-@pytest.mark.parametrize(
-    "profile_id",
-    [JETCAT_P1000_PRO_PROFILE_ID, AERODESIGNWORKS_B350_STG_PROFILE_ID],
-)
-@pytest.mark.parametrize(
-    ("plant_model", "idle_duration_s", "run_duration_s"),
-    [
-        (PlantModelKind.FIRST_ORDER, 5.0, 10.0),
-        (PlantModelKind.PATHSIM_GREYBOX_V1, 8.0, 12.0),
-    ],
-)
-def test_profile_reaches_published_or_proxy_full_power_without_exceeding_limits(
-    profile_id: str,
-    plant_model: PlantModelKind,
-    idle_duration_s: float,
-    run_duration_s: float,
-) -> None:
-    profile = get_engine_profile(profile_id)
-    service = create_application(engine_profile=profile_id, sensor_random_seed=0)
-    if plant_model is not PlantModelKind.FIRST_ORDER:
-        service.select_plant_model(plant_model)
+def test_jetcat_profile_reaches_published_full_power_without_exceeding_limits():
+    profile = get_engine_profile(JETCAT_P1000_PRO_PROFILE_ID)
+    service = create_application(sensor_random_seed=0)
+    idle_duration_s = 8.0
+    run_duration_s = 12.0
     service.set_throttle(0.0)
     service.request_start()
 
@@ -190,7 +147,7 @@ def test_profile_reaches_published_or_proxy_full_power_without_exceeding_limits(
         rel=0.02,
     )
     assert snapshot.estimated_thrust_n == pytest.approx(
-        profile.engine_definition.plant.first_order.parameters.maximum_thrust_n,
+        profile.engine_definition.hardware.maximum_thrust_n,
         rel=0.03,
     )
     assert maximum_egt_c <= (

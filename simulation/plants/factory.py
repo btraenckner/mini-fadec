@@ -3,7 +3,6 @@
 from dataclasses import replace
 
 from simulation.core.types import AmbientConditions
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.plants.config import PlantSelectionConfig
 from simulation.plants.interfaces import EnginePlant
 from simulation.plants.types import (
@@ -13,10 +12,6 @@ from simulation.plants.types import (
 
 
 _PLANT_MODELS = (
-    PlantModelDescriptor(
-        model=PlantModelKind.FIRST_ORDER,
-        display_name="First-order reference",
-    ),
     PlantModelDescriptor(
         model=PlantModelKind.PATHSIM_GREYBOX_V1,
         display_name="PathSim nonlinear grey-box v1",
@@ -55,23 +50,12 @@ def create_engine_plant(
     else:
         config = plant_selection_for(selection_config)
 
-    if config.model is PlantModelKind.FIRST_ORDER:
-        plant: EnginePlant = FirstOrderEngineModel(
-            parameters=config.first_order.parameters,
-            initially_running=config.first_order.initially_running,
-        )
-    elif config.model is PlantModelKind.PATHSIM_GREYBOX_V1:
-        from simulation.plants.pathsim_greybox.model import (
-            PathSimGreyBoxEngineModel,
-        )
+    from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 
-        plant = PathSimGreyBoxEngineModel(
-            configuration=config.pathsim,
-            initial_ambient=initial_ambient,
-        )
-    else:  # pragma: no cover - enum exhaustiveness guard
-        raise ValueError(f"unsupported plant model: {config.model!r}")
-    return plant
+    return PathSimGreyBoxEngineModel(
+        configuration=config.pathsim,
+        initial_ambient=initial_ambient,
+    )
 
 
 def _normalize_model(model: PlantModelKind | str) -> PlantModelKind:

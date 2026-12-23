@@ -1,30 +1,26 @@
-"""Compare structural behavior of both plants under identical inputs."""
+"""Compare two pressure inputs to the JetCat plant."""
 
 import matplotlib.pyplot as plt
 
 from simulation.core.types import AmbientConditions
 from simulation.examples.pathsim._commands import actuator_schedule
 from simulation.plants.factory import create_engine_plant
-from simulation.plants.types import PlantModelKind
 from simulation.paths import example_plot
 from simulation.ui.design import T, plot_style
 
 
 def main() -> None:
-    """Run an open-loop sequence through both replaceable plant backends."""
+    """Run the same open-loop sequence at two pressures."""
 
     time_step_s = 0.01
     duration_s = 20.0
-    ambient = AmbientConditions()
-    plants = (
-        create_engine_plant(PlantModelKind.FIRST_ORDER),
-        create_engine_plant(PlantModelKind.PATHSIM_GREYBOX_V1),
-    )
-    labels = ("First-order reference", "PathSim grey-box")
+    environments = (AmbientConditions(), AmbientConditions(pressure_pa=80_000.0))
+    labels = ("ISA sea level", "80 kPa pressure challenge")
     colors = T.series[:2]
     traces: list[dict[str, list[float]]] = []
 
-    for plant in plants:
+    for ambient in environments:
+        plant = create_engine_plant(initial_ambient=ambient)
         trace = {
             "fuel": [],
             "effective_fuel": [],
@@ -71,25 +67,17 @@ def main() -> None:
             )
         axis.set_ylabel(ylabel)
         axis.grid(True)
-    axes[1].text(
-        0.01,
-        0.04,
-        "First-order has no fuel-lag state; its command is shown as a proxy.",
-        transform=axes[1].transAxes,
-        fontsize=8,
-    )
     axes[0].legend(ncols=2)
     axes[-1].set_xlabel("Time [s]")
     figure.suptitle(
-        "Mini-FADEC plant-model structural comparison\n"
-        "The models are not expected to match; this is not an equivalence test."
+        "JetCat P1000-PRO pressure sensitivity\n"
+        "Only the static thrust estimate has a pressure correction."
     )
     plot_style(figure)
     figure.tight_layout()
 
     result_path = example_plot("pathsim/03_compare_plant_models.png")
     figure.savefig(result_path, dpi=150)
-    print("The two models are not expected to match.")
     print(f"Saved {result_path}")
     plt.show()
 

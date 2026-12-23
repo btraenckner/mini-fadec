@@ -62,8 +62,8 @@ def test_snapshot_serialization_is_stable_and_preserves_unavailable_values() -> 
     assert first_row["active_protection_limiter"] == "HARD_CUTOFF"
     assert first_row["speed_error_rpm"] is None
     assert first_row["rotor_acceleration_rpm_per_s"] is None
-    assert first_row["plant_model_id"] == "first_order"
-    assert first_row["plant_effective_fuel"] is None
+    assert first_row["plant_model_id"] == "pathsim_greybox_v1"
+    assert first_row["plant_effective_fuel"] == 0.0
 
 
 def test_snapshot_serialization_contains_only_flat_serializable_values() -> None:
@@ -72,7 +72,7 @@ def test_snapshot_serialization_contains_only_flat_serializable_values() -> None
     serialized = json.dumps(row, sort_keys=False)
 
     assert "EngineSimulationCoordinator" not in serialized
-    assert "FirstOrderEngineModel" not in serialized
+    assert "PathSimGreyBoxEngineModel" not in serialized
     assert all(
         value is None or isinstance(value, (str, int, float, bool))
         for value in row.values()

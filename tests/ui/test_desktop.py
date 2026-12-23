@@ -192,19 +192,18 @@ def test_verdict_labels_and_icons_are_independent_of_color(qtbot, verdict):
     assert index.data(Qt.ForegroundRole).name().upper() == STATUS[verdict][0]
 
 
-def test_follow_failed_overshoot_from_requirement_to_native_samples(workbench, qtbot):
+def test_follow_jetcat_overshoot_from_requirement_to_native_samples(workbench, qtbot):
     v = workbench
     v.campaigns.select_case("TC-SPD-002")
     plant = v.campaigns.plant
-    plant.setCurrentIndex(plant.findData("pathsim_greybox_v1"))
-    plant.activated.emit(plant.currentIndex())
+    assert plant.currentData() == "pathsim_greybox_v1" and not plant.isEnabled()
     v.campaigns.run.click()
     qtbot.waitUntil(lambda: not v.model.busy, timeout=90000)
-    assert v.model.status == "FAIL"
+    assert v.model.status == "PASS"
     v.go("Traceability")
     assert v.trace.requirements.choose("requirement", "FADEC-SPD-003")
-    assert v.trace.requirements.current()["verdict"] == "FAIL"
-    assert v.trace.links.current()["margin"] < 0
+    assert v.trace.requirements.current()["verdict"] == "PASS"
+    assert v.trace.links.current()["margin"] > 0
     v.trace.inspect.click()
     assert v.stack.currentWidget() == v.reports
     row = v.reports.checks.current()
@@ -212,7 +211,7 @@ def test_follow_failed_overshoot_from_requirement_to_native_samples(workbench, q
     v.reports.investigate.click()
     qtbot.waitUntil(lambda: v.loading is None, timeout=20000)
     p = v.analysis
-    assert v.result.text() == "FAIL"
+    assert v.result.text() == "PASS"
     assert p.criteria.current()["id"] == row["requirement_id"]
     assert p.signal.currentData() == "validated_rotor_speed_rpm"
     assert p.events.model.rowCount() and p.charts.markers

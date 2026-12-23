@@ -29,15 +29,17 @@ class Frame:
     profile: str | None
     recording: bool
     summary: RunRecordingSummary | None
+    recording_path: str
     playing: bool
     model: dict
     profile_info: dict
     sensor_faults: tuple[str, str]
     fuel_loss: bool
+    plant_error: str | None
 
     @property
-    def recording_path(self):
-        return str(self.summary.run_directory) if self.summary else ""
+    def restart_required(self) -> bool:
+        return self.plant_error is not None
 
 
 HISTORY = (
@@ -70,6 +72,7 @@ class LiveSession(QThread):
         self._playing = False
         self._config = None
         self._last_frame = 0.0
+        self._saved_scenario_path = ""
 
     def send(self, name, *args):
         self.commands.put((name, args))
@@ -87,7 +90,13 @@ class LiveSession(QThread):
             field: np.array(getattr(sim.history, field), dtype=float)
             for field in HISTORY
         }
-        rec = sim.service.get_recording_status()
+        result = sim.scenario_result if sim.scenario_mode_active else None
+        # Inspect keeps pointing to the scenario saved by Restart until a new
+        # manual recording takes its place.
+        rec = None if self._saved_scenario_path else sim.service.get_recording_status()
+        path = str(rec.run_directory) if rec else self._saved_scenario_path
+        if result is not None:
+            path = str(result.run_directory or "")
         snapshot = sim.get_latest_snapshot()
         # A command may change the injector while the sample clock is paused.
         # Keep the last actual measurement intact until the next sample.
@@ -104,17 +113,19 @@ class LiveSession(QThread):
             history,
             sim.get_recent_events()[-200:],
             sim.scenario_progress if sim.scenario_mode_active else None,
-            sim.scenario_result if sim.scenario_mode_active else None,
+            result,
             sim.get_scheduler_diagnostics(),
             sim.selected_engine_profile_id,
             sim.service.recorder.is_recording,
             rec,
+            path,
             self._playing,
             *self._config,
             faults,
             snapshot.fuel_delivery_fault_active
             if sim.scenario_mode_active
             else sim.coordinator.fuel_delivery_fault_active,
+            sim.service.plant_error,
         )
         with self._lock:
             self._latest = frame
@@ -122,6 +133,17 @@ class LiveSession(QThread):
 
     def _execute(self, name, args):
         sim = self.sim
+        if name == "restart":
+            self._playing = False
+            result = sim.start_new_session()
+            self._config = None
+            message = "Live simulation restarted at 0 s. The engine is OFF."
+            if result is not None:
+                self._saved_scenario_path = str(result.run_directory or "")
+                message += f"  Scenario {result.overall_status.value}  {self._saved_scenario_path}"
+            return message
+        if sim.service.restart_required:
+            raise RuntimeError("Choose Restart sim to recover from the plant error.")
         if name == "play":
             self._playing = bool(args[0])
         elif name == "runner":
@@ -151,7 +173,9 @@ class LiveSession(QThread):
             }[name](args[0])
             self._config = None
         elif name == "record":
-            return f"Recording in {sim.service.start_recording(args[0] or None)}"
+            path = sim.service.start_recording(args[0] or None)
+            self._saved_scenario_path = ""
+            return f"Recording in {path}"
         elif name == "stop":
             sim.service.stop_recording()
             return "Recording finalized"
@@ -222,6 +246,7 @@ class LiveSession(QThread):
                             self.acknowledged.emit(name, message, True)
                     if name in (
                         "play",
+                        "restart",
                         "scenario",
                         "manual",
                         "profile",

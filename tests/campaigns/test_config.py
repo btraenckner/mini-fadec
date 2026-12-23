@@ -18,6 +18,13 @@ def test_standard_resolves_unique_cases_and_controlled_scheduler_pair():
     assert "TC-ENV-001" not in plan.tests
 
 
+def test_previous_pathsim_campaign_name_resolves_to_the_single_standard_plan():
+    assert "system-pathsim" not in CAMPAIGNS
+    assert load_campaign("system-pathsim") == CAMPAIGNS["standard"]
+    assert CAMPAIGNS["standard"].plant == "pathsim_greybox_v1"
+    assert CAMPAIGNS["standard"].engine_profile == "jetcat-p1000-pro"
+
+
 def test_registered_campaigns_and_explicit_matched_configurations():
     for campaign in CAMPAIGNS.values():
         assert validate(campaign).executions
@@ -54,7 +61,7 @@ def test_registered_campaigns_and_explicit_matched_configurations():
         {"seeds": (False,)},
         {"initial_state": "RUNNING"},
         {"campaign_id": "../run"},
-        {"scenario_groups": ("pathsim",)},
+        {"plant": "first_order"},
         {"scenario_groups": ("missing",)},
         {"scheduler_preset": "slow-sensors"},
         {"scheduler_preset": "single-rate"},

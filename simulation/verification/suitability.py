@@ -34,15 +34,13 @@ def capability(case: TestCaseSpecification, plant: PlantModelKind) -> Capability
     domain = case.test_case_id.split("-")[1]
     if domain not in _OBJECTIVES:
         return Capability(case.title, "Unassessed", "Model suitability review required")
+    if plant is not PlantModelKind.PATHSIM_GREYBOX_V1:
+        return Capability(_OBJECTIVES[domain], "Unassessed", "Unsupported plant")
     if domain == "ENV":
         return Capability(
             _OBJECTIVES[domain],
             "Synthetic challenge points only",
             "No validated ambient response, approved corners or complete critical sweep",
         )
-    scope = (
-        "Three-state nonlinear SIL candidate"
-        if plant is PlantModelKind.PATHSIM_GREYBOX_V1
-        else "First-order regression reference without actuator lag"
-    )
+    scope = "JetCat P1000-PRO public-data grey-box SIL"
     return Capability(_OBJECTIVES[domain], scope)

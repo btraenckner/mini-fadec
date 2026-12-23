@@ -13,9 +13,7 @@ from simulation.configuration.fadec_calibration import FadecCalibration
 class EngineProfileFidelity(Enum):
     """Evidence level behind a selectable engine profile."""
 
-    EDUCATIONAL_REFERENCE = "educational reference"
     PUBLIC_DATA_GREY_BOX = "public-data grey-box"
-    PROVISIONAL_FAMILY_PROXY = "provisional family proxy"
 
 
 @dataclass(frozen=True)

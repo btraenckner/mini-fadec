@@ -1,5 +1,7 @@
 """Integration tests for exhaust-temperature-limited speed control."""
 
+from simulation.application.composition import build_protection
+from simulation.configuration import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import PIEngineSpeedController
 from simulation.core.types import (
     ActuatorCommand,
@@ -7,14 +9,14 @@ from simulation.core.types import (
     ControlRequest,
     SensorData,
 )
-from simulation.models.engine_model import FirstOrderEngineModel
 from simulation.operation.engine_state import EngineOperatingState
-from simulation.protection.exhaust_temperature_limiter import (
-    ExhaustTemperatureLimiter,
-)
-from simulation.protection.protection_manager import ProtectionManager
+from simulation.plants.pathsim_greybox.model import PathSimGreyBoxEngineModel
 from simulation.protection.types import ProtectionContext
-from simulation.sensors.fault_injection import SensorFaultInjector
+from simulation.sensors.fault_injection import (
+    ForcedValueSensorFault,
+    SensorChannel,
+    SensorFaultInjector,
+)
 from simulation.sensors.sensor_model import ConfigurableSensorModel
 from simulation.validation.sensor_validation import (
     SensorSignalValidator,
@@ -23,10 +25,13 @@ from simulation.validation.sensor_validation import (
 
 
 def test_egt_limiter_restricts_closed_loop_fuel_command() -> None:
-    engine_model = FirstOrderEngineModel.running_at_idle()
-    controller = PIEngineSpeedController()
-    limiter = ExhaustTemperatureLimiter()
-    protection_manager = ProtectionManager(egt_limiter=limiter)
+    engine_model = PathSimGreyBoxEngineModel.running_at_idle()
+    calibration = jetcat_p1000_pro_profile().fadec_calibration
+    scheduler = calibration.speed_schedule
+    controller = PIEngineSpeedController(scheduler, calibration.speed_controller)
+
+    protection_manager = build_protection(calibration.fuel_protection)
+    limiter = protection_manager.egt_limiter
     sensor_model = ConfigurableSensorModel()
     fault_injector = SensorFaultInjector()
     sensor_validator = SensorSignalValidator()
@@ -41,7 +46,15 @@ def test_egt_limiter_restricts_closed_loop_fuel_command() -> None:
     number_of_steps = int(15.0 / time_step_s)
     previous_fuel_command = 0.0
 
-    for _ in range(number_of_steps):
+    for index in range(number_of_steps):
+        # Apply an independent thermal stimulus and then recover. Nominal
+        # operation should no longer need sustained EGT intervention.
+        if index == 150:
+            fault_injector.activate(
+                SensorChannel.EXHAUST_TEMPERATURE, ForcedValueSensorFault(715.0)
+            )
+        if index == 200:
+            fault_injector.clear(SensorChannel.EXHAUST_TEMPERATURE)
         nominal_sensor_data = sensor_model.measure(
             engine_state=engine_model.state,
             time_step_s=time_step_s,
@@ -96,9 +109,7 @@ def test_egt_limiter_restricts_closed_loop_fuel_command() -> None:
         requested_fuel_commands.append(requested_command.fuel_command)
         egt_fuel_limits.append(protection_result.egt_fuel_limit)
         rotor_speeds_rpm.append(engine_model.state.rotor_speed_rpm)
-        exhaust_temperatures_c.append(
-            engine_model.state.exhaust_temperature_c
-        )
+        exhaust_temperatures_c.append(engine_model.state.exhaust_temperature_c)
 
     limited_step_indices = [
         index
@@ -115,7 +126,7 @@ def test_egt_limiter_restricts_closed_loop_fuel_command() -> None:
     assert first_limited_step * time_step_s < 8.0
     assert rotor_speeds_rpm[-1] > rotor_speeds_rpm[first_limited_step]
     assert egt_fuel_limits[-1] > minimum_egt_fuel_limit + 0.1
-    assert rotor_speeds_rpm[-1] >= 0.98 * 128_000.0
+    assert rotor_speeds_rpm[-1] >= 0.98 * 61_500.0
     assert exhaust_temperatures_c[-1] <= (
         limiter.parameters.maximum_exhaust_temperature_c + 2.0
     )

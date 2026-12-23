@@ -171,7 +171,10 @@ def test_live_manual_setup_faults_steps_and_recording(workbench, qtbot):
 
     p.setup_button.click()
     assert p.tabs.currentIndex() == 2
-    for field in p.config:
+    assert not p.plant.isEnabled() and not p.profile.isEnabled()
+    assert p.profile.currentData() == "jetcat-p1000-pro"
+    assert p.plant.currentData() == "pathsim_greybox_v1"
+    for field in (p.scheduler,):
         index = (field.currentIndex() + 1) % field.count()
         target = field.itemData(index)
         assert field.isEnabled()

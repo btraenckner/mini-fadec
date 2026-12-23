@@ -1,7 +1,7 @@
 > Historical note: this file records the initial engine-model requirements
 > from the project foundation. It is not the current control-software
-> acceptance baseline, and EMR-006 has been superseded by the implemented
-> start/shutdown model. Current control requirements are defined in
+> acceptance baseline. The JetCat 19,000–61,500 rpm schedule supersedes EMR-001
+> and the start/shutdown model supersedes EMR-006. Current requirements are in
 > [fadec_control_requirements.md](fadec_control_requirements.md).
 
 EMR-001:

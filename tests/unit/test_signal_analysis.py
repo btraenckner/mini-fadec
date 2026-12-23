@@ -62,6 +62,9 @@ def test_missing_units_events_and_signals_are_explicit(tmp_path):
     assert run.warnings
     with pytest.raises(ValueError, match="units"):
         run.values("rotor_speed_rpm")
+    assert np.isfinite(run.values("plant_effective_fuel")).any()
+    # Archived recordings without the PathSim channel remain reviewable.
+    run.signals.pop("plant_effective_fuel")
     with pytest.raises(ValueError, match="lacks usable samples"):
         run.values("plant_effective_fuel")
     with pytest.raises(ValueError, match="no event"):

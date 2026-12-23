@@ -1,5 +1,6 @@
 """Rotor-speed scheduling and control for the Mini-FADEC simulation."""
 
+import math
 from dataclasses import dataclass
 
 from simulation.core.types import ActuatorCommand, ControlRequest, SensorData
@@ -9,8 +10,8 @@ from simulation.core.types import ActuatorCommand, ControlRequest, SensorData
 class LinearThrottleToSpeedScheduler:
     """Map a normalized throttle command to a rotor-speed setpoint."""
 
-    idle_speed_rpm: float = 39_000.0
-    maximum_speed_rpm: float = 128_000.0
+    idle_speed_rpm: float = 19_000.0
+    maximum_speed_rpm: float = 61_500.0
 
     def get_speed_setpoint_rpm(self, throttle_command: float) -> float:
         """Return the rotor-speed setpoint for a throttle command."""
@@ -36,10 +37,23 @@ class LinearThrottleToSpeedScheduler:
 class SpeedControllerParameters:
     """Configuration parameters of the PI rotor-speed controller."""
 
-    proportional_gain: float = 3.4e-5
-    integral_gain: float = 4.5e-5
+    proportional_gain: float = 2.1e-5
+    integral_gain: float = 8.0e-6
     minimum_fuel_command: float = 0.0
     maximum_fuel_command: float = 1.0
+    integration_band_rpm: float | None = 4_000.0
+    idle_feedforward: float = 550.0 / 3_200.0
+    feedforward_curvature: float = 0.43143
+
+    def __post_init__(self) -> None:
+        if self.integration_band_rpm is not None and not (
+            math.isfinite(self.integration_band_rpm) and self.integration_band_rpm > 0
+        ):
+            raise ValueError("integration_band_rpm must be finite and positive")
+        if not 0 <= self.idle_feedforward < 1:
+            raise ValueError("idle_feedforward must be in [0, 1)")
+        if not abs(self.feedforward_curvature) <= 1 - self.idle_feedforward:
+            raise ValueError("the fuel feedforward curve must be monotone")
 
 
 class PIEngineSpeedController:
@@ -75,12 +89,18 @@ class PIEngineSpeedController:
         )
         speed_error_rpm = speed_setpoint_rpm - sensor_data.rotor_speed_rpm
 
-        feedforward = (
-            speed_setpoint_rpm - self.scheduler.idle_speed_rpm
-        ) / (
+        demand = (speed_setpoint_rpm - self.scheduler.idle_speed_rpm) / (
             self.scheduler.maximum_speed_rpm - self.scheduler.idle_speed_rpm
         )
 
+        # A quadratic fuel schedule matches the JetCat steady-state load at
+        # idle, half demand and maximum. It uses no plant states or lookups.
+        p = self.parameters
+        feedforward = (
+            p.idle_feedforward
+            + (1.0 - p.idle_feedforward) * demand
+            - p.feedforward_curvature * demand * (1.0 - demand)
+        )
         unsaturated_fuel_command = self._calculate_unsaturated_command(
             feedforward=feedforward,
             speed_error_rpm=speed_error_rpm,
@@ -97,7 +117,13 @@ class PIEngineSpeedController:
             output_is_saturated_high and speed_error_rpm > 0.0
         ) or (output_is_saturated_low and speed_error_rpm < 0.0)
 
-        if not integration_drives_saturation:
+        # Do not accumulate transient error while the spool is catching up
+        # with a large demand. Integral action trims persistent offset.
+        in_band = (
+            p.integration_band_rpm is None
+            or abs(speed_error_rpm) <= p.integration_band_rpm
+        )
+        if in_band and not integration_drives_saturation:
             self._integral_error -= speed_error_rpm * time_step_s
             unsaturated_fuel_command = self._calculate_unsaturated_command(
                 feedforward=feedforward,

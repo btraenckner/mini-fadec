@@ -26,8 +26,8 @@ safety.
 Passing software-in-the-loop tests demonstrates compliance against the exact
 recorded `EngineDefinition`, `FadecCalibration`, plant backend, and software
 revision. It does not by itself demonstrate compliance on a physical engine.
-The AeroDesignWorks B350STG profile remains a provisional family proxy, so its
-results cannot be presented as B350STG engine-validation evidence.
+The current [test catalogue](../verification/test_case_catalog.md) applies
+these requirements to the JetCat P1000-PRO PathSim configuration.
 
 ## Normative language and classification
 

@@ -4,12 +4,14 @@ from collections import deque
 from collections.abc import Iterable
 from dataclasses import replace
 
+from simulation.application.composition import build_protection
 from simulation.application.event_log import InMemoryEventLog
 from simulation.application.sensor_fault_response import (
     SensorFaultResponse,
     SensorFaultResponsePolicy,
     SensorFaultResponseReason,
 )
+from simulation.configuration.jetcat_p1000_pro import jetcat_p1000_pro_profile
 from simulation.controllers.speed_controller import PIEngineSpeedController
 from simulation.core.interfaces import SensorModelInterface
 from simulation.core.types import (
@@ -29,10 +31,6 @@ from simulation.operation.state_machine import (
 )
 from simulation.protection.exhaust_temperature_limiter import (
     ExhaustTemperatureLimiter,
-)
-from simulation.protection.overspeed_limiter import (
-    OverspeedLimiter,
-    OverspeedLimiterParameters,
 )
 from simulation.protection.protection_manager import ProtectionManager
 from simulation.protection.types import (
@@ -73,7 +71,6 @@ from simulation.scheduling.scheduler import (
 )
 from simulation.sensors.sensor_model import (
     ConfigurableSensorModel,
-    SensorModelConfiguration,
 )
 from simulation.sensors.fault_injection import (
     SensorChannel,
@@ -127,6 +124,10 @@ class EngineSimulationCoordinator:
         scheduler_config: SchedulerConfig | None = None,
         plant_config: PlantSelectionConfig | None = None,
     ) -> None:
+        if protection_manager is not None and egt_limiter is not None:
+            raise ValueError(
+                "provide either protection_manager or egt_limiter, not both"
+            )
         if engine_model is not None and plant_config is not None:
             raise ValueError(
                 "provide either engine_model or plant_config, not both"
@@ -141,32 +142,45 @@ class EngineSimulationCoordinator:
         else:
             self.engine_model = engine_model
             self.plant_config = plant_selection_for(engine_model.model_id)
-        self.state_machine = state_machine or EngineStateMachine()
-        self.speed_controller = speed_controller or PIEngineSpeedController()
-        if protection_manager is not None and egt_limiter is not None:
-            raise ValueError(
-                "provide either protection_manager or egt_limiter, not both"
+        # Direct coordinator construction (including test doubles) must use
+        # the same JetCat defaults as the CLI, scenario runner and desktop.
+        if any(
+            part is None
+            for part in (
+                state_machine,
+                speed_controller,
+                sensor_model,
+                sensor_validator,
+                protection_manager,
             )
-        self.protection_manager = protection_manager or ProtectionManager(
-            egt_limiter=egt_limiter or ExhaustTemperatureLimiter(),
-            overspeed_limiter=OverspeedLimiter(
-                parameters=OverspeedLimiterParameters(
-                    maximum_normal_speed_rpm=(
-                        self.speed_controller.scheduler.maximum_speed_rpm
-                    )
+        ):
+            profile = jetcat_p1000_pro_profile()
+            calibration = profile.fadec_calibration
+            state_machine = state_machine or EngineStateMachine(
+                calibration.state_machine
+            )
+            speed_controller = speed_controller or PIEngineSpeedController(
+                calibration.speed_schedule, calibration.speed_controller
+            )
+            sensor_model = sensor_model or ConfigurableSensorModel(
+                replace(profile.engine_definition.sensors, random_seed=0)
+            )
+            sensor_validator = sensor_validator or SensorSignalValidator(
+                calibration.sensor_validation
+            )
+            if protection_manager is None:
+                protection_manager = build_protection(
+                    calibration.fuel_protection, egt_limiter
                 )
-            ),
-        )
-        # Compatibility alias for callers that inspect EGT thresholds.
+        self.state_machine = state_machine
+        self.speed_controller = speed_controller
+        self.protection_manager = protection_manager
         self.egt_limiter = self.protection_manager.egt_limiter
-        # Set random_seed=None for non-reproducible demonstration noise.
-        self.sensor_model = sensor_model or ConfigurableSensorModel(
-            configuration=SensorModelConfiguration(random_seed=0)
-        )
+        self.sensor_model = sensor_model
         self.sensor_fault_injector = (
             sensor_fault_injector or SensorFaultInjector(random_seed=0)
         )
-        self.sensor_validator = sensor_validator or SensorSignalValidator()
+        self.sensor_validator = sensor_validator
         self.sensor_fault_response_policy = (
             sensor_fault_response_policy or SensorFaultResponsePolicy()
         )
