@@ -130,7 +130,7 @@ finalizing the metadata. A report write failure retains the raw recording.
 | `manifest.json` | Start time, Git revision and dirty state when available, Python, platform, dependency versions, engine, calibration, fidelity, plant assumptions and version, scheduler definitions, tests and planned executions |
 | `campaign.json` | Resolved replay inputs including overrides |
 | `baseline.json`, `catalog.json`, `scenarios.json` | Controlled definitions and planned procedure templates |
-| `source.zip` | Simulation Python sources, dependency inputs and project configuration, including local simulation edits |
+| `source.zip` | Simulation Python sources, dependency inputs and project configuration. The [test scripts](../../simulation/test_cases/README.md) are captured when the process loads them so later edits do not change the recorded procedure. |
 | `runs/run-NNNN/<run>/` | One isolated run with effective `scenario.json`, `metadata.json`, `requirements.json`, `report.md`, `snapshots.csv`, `telemetry.csv` and `events.csv` when recording succeeds |
 | `summary.json`, `matrix.csv`, `report.md` | Per-execution and per-test outcomes, baseline coverage, measured values, criteria, limits, margins where defined, diagnostics and evidence links |
 | `checksums.json` | SHA-256 inventory written last. Detects missing or changed files. Provides no signer identity or authentication. |

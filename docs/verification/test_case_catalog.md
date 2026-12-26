@@ -37,10 +37,15 @@ records remaining evidence gaps even when some procedures can run.
 the [resolved scope and verdict](campaigns.md) because scenarios can serve
 multiple tests and one test can require several scenarios.
 
+Each entry links to its runnable Python file. See the
+[test script guide](../../simulation/test_cases/README.md) for recording,
+simulated timing, fault injection and shared procedures.
+
 ## Operating-state and start test cases
 
 ### TC-OPS-001 — Normal start to idle
 
+- [Run or edit `tc_ops_001.py`](../../simulation/test_cases/tc_ops_001.py)
 - Requirements: `FADEC-OPS-001`, `FADEC-OPS-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-NORMAL-001`
@@ -54,6 +59,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-OPS-002 — Normal shutdown
 
+- [Run or edit `tc_ops_002.py`](../../simulation/test_cases/tc_ops_002.py)
 - Requirement: `FADEC-OPS-003`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-NORMAL-001`, `SCN-TRANSIENT-002`
@@ -66,6 +72,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-OPS-003 — Fault reset interlock
 
+- [Run or edit `tc_ops_003.py`](../../simulation/test_cases/tc_ops_003.py)
 - Requirement: `FADEC-OPS-004`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-OPS-003`
@@ -76,6 +83,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-START-001 — Hot-start protection
 
+- [Run or edit `tc_start_001.py`](../../simulation/test_cases/tc_start_001.py)
 - Requirement: `FADEC-START-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-START-001`
@@ -87,6 +95,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-START-002 — Hung-start timeout
 
+- [Run or edit `tc_start_002.py`](../../simulation/test_cases/tc_start_002.py)
 - Requirement: `FADEC-START-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-START-002`
@@ -99,6 +108,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SPD-001 — Throttle-to-speed schedule
 
+- [Run or edit `tc_spd_001.py`](../../simulation/test_cases/tc_spd_001.py)
 - Requirement: `FADEC-SPD-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-SPD-001`
@@ -109,6 +119,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SPD-002 — Closed-loop throttle transient
 
+- [Run or edit `tc_spd_002.py`](../../simulation/test_cases/tc_spd_002.py)
 - Requirements: `FADEC-SPD-002`, `FADEC-SPD-003`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-TRANSIENT-001`
@@ -119,6 +130,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-ACT-001 — Fuel-command bounds
 
+- [Run or edit `tc_act_001.py`](../../simulation/test_cases/tc_act_001.py)
 - Requirement: `FADEC-ACT-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: All linked normal, transient, fault, and protection regressions.
@@ -128,6 +140,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-ACT-002 — Safe-state fuel cutoff
 
+- [Run or edit `tc_act_002.py`](../../simulation/test_cases/tc_act_002.py)
 - Requirement: `FADEC-ACT-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-NORMAL-001`, `SCN-PROT-002`
@@ -136,6 +149,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-ACT-003 — Starter disengagement
 
+- [Run or edit `tc_act_003.py`](../../simulation/test_cases/tc_act_003.py)
 - Requirement: `FADEC-ACT-003`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-NORMAL-001`
@@ -147,6 +161,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-EGT-001 — EGT fuel-limiter characteristic
 
+- [Run or edit `tc_egt_001.py`](../../simulation/test_cases/tc_egt_001.py)
 - Requirement: `FADEC-EGT-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-PROT-003`
@@ -157,6 +172,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-EGT-002 — System transient EGT limit
 
+- [Run or edit `tc_egt_002.py`](../../simulation/test_cases/tc_egt_002.py)
 - Requirement: `FADEC-EGT-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-NORMAL-001`, `SCN-TRANSIENT-001`,
@@ -168,6 +184,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-ACC-001 — Rotor-acceleration limiting
 
+- [Run or edit `tc_acc_001.py`](../../simulation/test_cases/tc_acc_001.py)
 - Requirement: `FADEC-ACC-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-TRANSIENT-001`
@@ -176,6 +193,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-DEC-001 — Fuel-deceleration limiting
 
+- [Run or edit `tc_dec_001.py`](../../simulation/test_cases/tc_dec_001.py)
 - Requirement: `FADEC-DEC-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-TRANSIENT-002`
@@ -184,6 +202,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-OVS-001 — Soft-overspeed intervention
 
+- [Run or edit `tc_ovs_001.py`](../../simulation/test_cases/tc_ovs_001.py)
 - Requirement: `FADEC-OVS-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-PROT-001`
@@ -192,6 +211,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-OVS-002 — Hard-overspeed cutoff
 
+- [Run or edit `tc_ovs_002.py`](../../simulation/test_cases/tc_ovs_002.py)
 - Requirement: `FADEC-OVS-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-PROT-002`
@@ -200,6 +220,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-PROT-001 — Protection arbitration
 
+- [Run or edit `tc_prot_001.py`](../../simulation/test_cases/tc_prot_001.py)
 - Requirement: `FADEC-PROT-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-PROT-003`, `SCN-PROT-002`
@@ -212,6 +233,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SENS-001 — No plant-truth fallback
 
+- [Run or edit `tc_sens_001.py`](../../simulation/test_cases/tc_sens_001.py)
 - Requirement: `FADEC-SENS-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-FAULT-001`, `SCN-FAULT-002`
@@ -220,6 +242,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SENS-002 — Rotor-speed dropout response
 
+- [Run or edit `tc_sens_002.py`](../../simulation/test_cases/tc_sens_002.py)
 - Requirement: `FADEC-SENS-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-FAULT-001`
@@ -228,6 +251,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SENS-003 — EGT dropout response
 
+- [Run or edit `tc_sens_003.py`](../../simulation/test_cases/tc_sens_003.py)
 - Requirement: `FADEC-SENS-003`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenario: `SCN-FAULT-002`
@@ -236,6 +260,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SENS-004 — Sensor fault and recovery matrix
 
+- [Run or edit `tc_sens_004.py`](../../simulation/test_cases/tc_sens_004.py)
 - Requirement: `FADEC-SENS-004`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-SENS-004`, `SCN-SENS-005`
@@ -247,6 +272,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SCH-001 — Scheduler release integrity
 
+- [Run or edit `tc_sch_001.py`](../../simulation/test_cases/tc_sch_001.py)
 - Requirement: `FADEC-SCH-001`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-SCHED-001` through `SCN-SCHED-004`
@@ -255,6 +281,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-SCH-002 — Scheduler order and execution counts
 
+- [Run or edit `tc_sch_002.py`](../../simulation/test_cases/tc_sch_002.py)
 - Requirement: `FADEC-SCH-002`
 - Level/status: `SIL` / `EXECUTABLE_SCENARIO`
 - Scenarios: `SCN-SCHED-001` through `SCN-SCHED-004`
@@ -265,6 +292,7 @@ multiple tests and one test can require several scenarios.
 
 ### TC-ENV-001 — Ambient operating-envelope campaign
 
+- [Run or edit `tc_env_001.py`](../../simulation/test_cases/tc_env_001.py)
 - Requirement: `FADEC-ENV-001`
 - Level/status: `SIL` / `PARTIAL_AUTOMATION`
 - Scenarios: `SCN-ENV-001`, `SCN-ENV-002`, `SCN-ENV-003`

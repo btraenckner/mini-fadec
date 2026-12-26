@@ -102,6 +102,14 @@ controls where the desktop writes campaigns, including plans loaded with
 
 ## Investigate a transient
 
+Select **Test cases → TC-SPD-002 → View script** to read the Python procedure.
+The file selector also lists the scripts for shared checks and commands.
+**Copy path** copies the selected file's absolute path for your editor.
+The preview shows local code loaded at startup, even when reviewing a saved
+campaign. For the scripts used by that campaign, see its `source.zip`.
+After editing a [test script](../../simulation/test_cases/README.md), restart
+the application or run the file directly from the terminal.
+
 1. In **Test cases**, search for `TC-SPD-002`, read its procedure and
    select **Plan selected test**. Use scenario timing and seed `0`. Run
    the selection or open a saved `standard` package.

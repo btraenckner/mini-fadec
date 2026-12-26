@@ -108,6 +108,24 @@ See the [desktop guide](docs/verification/workbench.md) for fault injection,
 navigation, comparisons and shortcuts. The [desktop architecture](docs/architecture/desktop.md)
 covers Qt installation, dependency licenses and headless testing.
 
+## Edit and run a test case
+
+Each of the 24 catalogue entries has a runnable Python file in
+[simulation/test_cases](simulation/test_cases/README.md). In the workbench,
+select **Test cases → View script → Copy path** to locate the file in your IDE.
+Start with [the throttle step](simulation/test_cases/tc_spd_002.py) or
+[the RPM sensor dropout](simulation/test_cases/tc_sens_002.py).
+
+```bash
+python simulation/test_cases/tc_spd_002.py
+python simulation/test_cases/tc_sens_002.py
+```
+
+Save your edits and rerun the file, or restart the workbench before running
+a campaign. Both use the same commands, automatic checks and evidence format.
+Some cases share a recording. The [script guide](simulation/test_cases/README.md)
+shows which files control the manoeuvre and which define its checks.
+
 ## Developer workflow
 
 ```bash
