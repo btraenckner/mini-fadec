@@ -9,6 +9,8 @@ from PySide6.QtWidgets import QFileDialog
 
 from simulation.campaigns.config import CAMPAIGNS, load_campaign
 from simulation.campaigns.evidence import inspect_package
+from simulation.test_cases import SCRIPT_DIR
+from simulation.ui.review import ScriptPreview
 from simulation.verification.baseline import fadec_control_requirements_baseline
 
 
@@ -60,6 +62,24 @@ def test_read_search_and_follow_all_requirements(workbench):
     assert {
         table.proxy.index(row, 0).data() for row in range(table.proxy.rowCount())
     } == {"FADEC-SPD-002", "FADEC-SPD-003"}
+
+
+def test_preview_the_selected_script_and_follow_a_shared_procedure(workbench, qtbot):
+    workbench.go("Test cases")
+    cases = workbench.cases
+    assert cases.tests.choose("test", "TC-ACC-001")
+    assert "simulation/test_cases/tc_acc_001.py" in cases.details.toPlainText()
+    cases.script.click()
+    preview = cases.findChild(ScriptPreview)
+    assert preview.isVisible() and preview.source.isReadOnly()
+    assert preview.files.currentText() == "tc_acc_001.py"
+    assert "tc_spd_002.py" in preview.source.toPlainText()
+    preview.files.setCurrentText("tc_spd_002.py")
+    assert preview.source.toPlainText() == (SCRIPT_DIR / "tc_spd_002.py").read_text()
+    assert "set_throttle(" in preview.source.toPlainText()
+    qtbot.keyClick(preview, Qt.Key_Escape)
+    cases.tests.query.setText("no such test")
+    assert not cases.script.isEnabled()
 
 
 def test_check_filter_save_reload_and_run_a_custom_campaign(

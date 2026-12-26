@@ -3,10 +3,18 @@
 from html import escape
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLineEdit, QTextBrowser
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QLineEdit,
+    QPlainTextEdit,
+    QTextBrowser,
+)
 
 from simulation.campaigns.evidence import read_object
+from simulation.test_cases import SCRIPT_DIR, SCRIPT_SOURCES, script_name
 from simulation.ui.design import T
+from simulation.ui.theme import font
 from simulation.ui.widgets import (
     Page,
     Table,
@@ -14,6 +22,7 @@ from simulation.ui.widgets import (
     combo,
     display,
     label,
+    layout,
     panel,
     row,
     split,
@@ -140,14 +149,61 @@ class Overview(Page):
         self.history()
 
 
+class ScriptPreview(QDialog):
+    """Read-only view of the local scripts loaded by this workbench process."""
+
+    def __init__(self, filename, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Test scripts · Local session")
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.resize(820, 650)
+        self.files = combo(
+            "Local test script", [f for f in SCRIPT_SOURCES if f != "__init__.py"]
+        )
+        self.files.setCurrentText(filename)
+        self.source = QPlainTextEdit()
+        self.source.setAccessibleName("Loaded Python source")
+        self.source.setReadOnly(True)
+        self.source.setFont(font(mono=True))
+        self.source.setLineWrapMode(QPlainTextEdit.NoWrap)
+        body = layout(self, margin=T.inset)
+        body.addLayout(row((self.files, 1), button("Copy path", self.copy_path)))
+        body.addWidget(
+            label(
+                "Local code loaded at startup. Edit the file in your IDE and restart the workbench to apply changes.",
+                "secondary",
+                wrap=True,
+            )
+        )
+        body.addWidget(self.source, 1)
+        body.addLayout(row(None, button("Close", self.accept)))
+        self.files.currentTextChanged.connect(self.show_source)
+        self.show_source(filename)
+
+    def show_source(self, filename):
+        code = SCRIPT_SOURCES[filename].decode("utf-8")
+        self.source.setPlainText(code)
+        # Open on the manoeuvre. For shared checks keep the file header visible
+        # because it names the scripts that supply their commands.
+        if "run = start_recording(" in code:
+            first_function = code.partition("\ndef ")[0].count("\n")
+            self.source.verticalScrollBar().setValue(first_function)
+        self.files.setToolTip(str(SCRIPT_DIR / filename))
+
+    def copy_path(self):
+        QApplication.clipboard().setText(str(SCRIPT_DIR / self.files.currentText()))
+
+
 class Cases(Page):
     def __init__(self, shell):
         super().__init__("Test cases")
         self.shell = shell
+        self.script = button("View script", self.view_script, "code-tags")
         self.trace = button("Requirements", self.links, "source-branch")
         self.plan = button(
             "Plan selected test", self.select, "playlist-plus", "primary"
         )
+        self.top.addWidget(self.script)
         self.top.addWidget(self.trace)
         self.top.addWidget(self.plan)
         self.name = QLineEdit()
@@ -245,10 +301,14 @@ class Cases(Page):
     def show_details(self, t):
         self.update_selection()
         self.trace.setEnabled(bool(t))
+        filename = script_name(t["test"]) if t else None
+        self.script.setEnabled(bool(filename))
         if not t:
             self.details.clear()
             return
         text = f"<b>{escape(t['test'])} &nbsp; / &nbsp; {escape(t['title'])}</b><p>{escape(t.get('purpose', ''))}</p>"
+        if filename:
+            text += f"<p><b>Local script</b><br>simulation/test_cases/{escape(filename)}</p>"
         for title, field in [
             ("Implementation", "implementation_status"),
             ("Scenarios", "scenario_ids"),
@@ -264,6 +324,11 @@ class Cases(Page):
             vals = val if isinstance(val, (tuple, list)) else [val]
             text += f"<p><b>{title}</b></p>" + "<br>".join(escape(str(v)) for v in vals)
         self.details.setHtml(text)
+
+    def view_script(self):
+        case = self.tests.current()
+        if case and (filename := script_name(case["test"])):
+            ScriptPreview(filename, self).open()
 
     def links(self):
         t = self.tests.current()
