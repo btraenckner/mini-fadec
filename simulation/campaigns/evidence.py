@@ -17,6 +17,7 @@ from simulation.plants.factory import create_engine_plant
 from simulation.scenarios.serialization import scenario_to_dict
 from simulation.scheduling.presets import get_scheduler_preset
 from simulation.telemetry.metadata import collect_git_metadata
+from simulation.test_cases import SCRIPT_DIR, SCRIPT_SOURCES
 from simulation.verification.baseline import fadec_control_requirements_baseline
 from simulation.verification.serialization import write_json_exclusive
 from simulation.verification.test_cases import fadec_test_case_catalog
@@ -77,8 +78,14 @@ def prepare_package(plan: Plan) -> Path:
         directory / "source.zip", "x", zipfile.ZIP_DEFLATED
     ) as archive:
         for source in sorted((ROOT / "simulation").rglob("*.py")):
-            if source.is_file() and not source.is_symlink():
+            if (
+                source.parent != SCRIPT_DIR
+                and source.is_file()
+                and not source.is_symlink()
+            ):
                 archive.write(source, source.relative_to(ROOT))
+        for name, data in SCRIPT_SOURCES.items():
+            archive.writestr((SCRIPT_DIR / name).relative_to(ROOT).as_posix(), data)
         for filename in (
             "requirements-dev.txt",
             "requirements-lock.txt",

@@ -3,13 +3,20 @@
 import csv
 from dataclasses import replace
 from threading import Event
+from zipfile import ZipFile
 
 import pytest
 
 from simulation.campaigns.cli import main
 from simulation.campaigns.config import CAMPAIGNS, load_campaign, validate
-from simulation.campaigns.evidence import inspect_package, read_object, render_report
+from simulation.campaigns.evidence import (
+    inspect_package,
+    prepare_package,
+    read_object,
+    render_report,
+)
 from simulation.campaigns.manager import run_campaign
+from simulation.test_cases import SCRIPT_SOURCES
 
 
 def test_repeated_campaign_is_portable_and_tampering_is_detected(tmp_path):
@@ -50,6 +57,22 @@ def test_repeated_campaign_is_portable_and_tampering_is_detected(tmp_path):
     with pytest.raises(ValueError, match="checksum"):
         inspect_package(path)
     assert main(["inspect", str(path)]) == 2
+
+
+def test_evidence_keeps_the_loaded_script_even_after_an_edit(tmp_path, monkeypatch):
+    plan = validate(replace(CAMPAIGNS["engine-response"], output=str(tmp_path)))
+    name = "tc_spd_002.py"
+    loaded = SCRIPT_SOURCES[name] + b"\n# Earlier revision\n"
+    monkeypatch.setitem(SCRIPT_SOURCES, name, loaded)
+    directory = prepare_package(plan)
+    with ZipFile(directory / "source.zip") as archive:
+        member = f"simulation/test_cases/{name}"
+        assert archive.namelist().count(member) == 1
+        assert archive.read(member) == loaded
+        assert (
+            archive.read("simulation/test_cases/commands.py")
+            == SCRIPT_SOURCES["commands.py"]
+        )
 
 
 def test_cancellation_does_not_run_the_remainder_and_preserves_partial_record(tmp_path):
